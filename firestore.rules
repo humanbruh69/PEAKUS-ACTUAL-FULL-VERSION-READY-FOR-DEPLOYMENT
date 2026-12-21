@@ -1,0 +1,366 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'userId',
+          'displayName',
+          'bio',
+          'avatarEmoji',
+          'level',
+          'highestLevel',
+          'rawFocusHours',
+          'hardcorePercent',
+          'streakDays',
+          'sessionsCount',
+          'bounty',
+          'peakBounty',
+          'bountyTier',
+          'bountyVersion',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'displayName',
+          'bio',
+          'avatarEmoji',
+          'avatarPhotoUrl',
+          'level',
+          'highestLevel',
+          'rawFocusHours',
+          'hardcorePercent',
+          'streakDays',
+          'sessionsCount',
+          'bounty',
+          'peakBounty',
+          'bountyTier',
+          'bountyVersion',
+          'lastActiveDate',
+          'lastDecayCheck',
+          'streakFreezeWeek',
+          'updatedAt'
+        ])
+        && data.userId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.bio is string
+        && data.bio.size() <= 160
+        && data.avatarEmoji is string
+        && data.avatarEmoji.size() <= 16
+        && (!('avatarPhotoUrl' in data) || (data.avatarPhotoUrl is string && data.avatarPhotoUrl.size() <= 45000))
+        && (data.level is int || data.level is float)
+        && data.level >= 1
+        && data.level <= 190
+        && (data.highestLevel is int || data.highestLevel is float)
+        && data.highestLevel >= 1
+        && data.highestLevel <= 190
+        && (data.rawFocusHours is int || data.rawFocusHours is float)
+        && data.rawFocusHours >= 0
+        && data.rawFocusHours <= 100000
+        && (data.hardcorePercent is int || data.hardcorePercent is float)
+        && data.hardcorePercent >= 0
+        && data.hardcorePercent <= 100
+        && (data.streakDays is int || data.streakDays is float)
+        && data.streakDays >= 0
+        && data.streakDays <= 36500
+        && (data.sessionsCount is int || data.sessionsCount is float)
+        && data.sessionsCount >= 0
+        && data.sessionsCount <= 1000000
+        && (data.bounty is int || data.bounty is float)
+        && data.bounty >= 100000
+        && data.bounty <= 1000000000000
+        && (data.peakBounty is int || data.peakBounty is float)
+        && data.peakBounty >= 100000
+        && data.peakBounty <= 1000000000000
+        && data.peakBounty >= data.bounty
+        && data.bountyTier in ['Rookie', 'Supernova', 'Warlord', 'Yonko', 'Pirate King']
+        && data.bountyVersion == 1
+        && (!('lastActiveDate' in data) || data.lastActiveDate == null || (data.lastActiveDate is string && data.lastActiveDate.size() <= 16))
+        && (!('lastDecayCheck' in data) || data.lastDecayCheck == null || (data.lastDecayCheck is string && data.lastDecayCheck.size() <= 16))
+        && (!('streakFreezeWeek' in data) || data.streakFreezeWeek == null || (data.streakFreezeWeek is string && data.streakFreezeWeek.size() <= 16))
+        && (data.updatedAt is int || data.updatedAt is float)
+        && data.updatedAt > 0;
+    }
+
+    function isValidMemory(data, userId) {
+      return data.keys().hasAll(['content', 'category', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['content', 'category', 'userId', 'createdAt', 'updatedAt'])
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 1500
+        && data.category in ['preference', 'fact', 'study', 'project']
+        && (!('userId' in data) || (data.userId is string && data.userId == userId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isNum(v) {
+      return v is int || v is float;
+    }
+
+    // Aggregate stats must never be stored/overwritten by clients any more. The legacy
+    // `history` array and `pomodoro.focusStats` map are frozen (only the admin migration
+    // can remove them) and the reset epoch is server-owned.
+    function keepsServerOwnedStatsFields() {
+      return request.resource.data.get('history', null) == resource.data.get('history', null)
+        && request.resource.data.get('statsEpoch', null) == resource.data.get('statsEpoch', null)
+        && request.resource.data.get('statsResetAt', null) == resource.data.get('statsResetAt', null)
+        && request.resource.data.get('pomodoro', {}).get('focusStats', null)
+             == resource.data.get('pomodoro', {}).get('focusStats', null);
+    }
+
+    function isValidSession(data, userId, sessionId) {
+      return data.keys().hasAll(['id', 'userId', 'v', 'deviceId', 'kind', 'start', 'end', 'ms',
+                                 'completed', 'createdAt', 'deleted', 'syncedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'v', 'deviceId', 'kind', 'phase', 'start', 'end', 'ms',
+                                'plannedMs', 'runsFlat', 'completed', 'hardcore', 'taskId', 'title',
+                                'createdAt', 'deleted', 'deletedAt', 'syncedAt'])
+        && data.id == sessionId
+        && data.userId == userId
+        && data.v == 2
+        && data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 64
+        && data.kind in ['focus', 'break']
+        && (!('phase' in data) || (data.phase is string && data.phase.size() <= 16))
+        && isNum(data.start) && isNum(data.end) && isNum(data.ms)
+        && data.start > 0
+        && data.end >= data.start
+        // duration can never exceed the wall-clock span of the session
+        && data.ms >= 0
+        && data.ms <= data.end - data.start
+        // a single session can never exceed 24h (so no day can exceed 24h either)
+        && data.ms <= 86400000
+        // no sessions from the future (10 min clock-skew tolerance)
+        && data.end <= request.time.toMillis() + 600000
+        && (!('plannedMs' in data) || (isNum(data.plannedMs) && data.plannedMs >= 0 && data.plannedMs <= 86400000))
+        && (!('runsFlat' in data) || (data.runsFlat is list && data.runsFlat.size() <= 400))
+        && data.completed is bool
+        && (!('hardcore' in data) || data.hardcore is bool)
+        && (!('taskId' in data) || data.taskId == null || (data.taskId is string && data.taskId.size() <= 128))
+        && (!('title' in data) || (data.title is string && data.title.size() <= 200))
+        && isNum(data.createdAt)
+        && data.deleted is bool
+        && (!('deletedAt' in data) || data.deletedAt == null || isNum(data.deletedAt))
+        && data.syncedAt == request.time;
+    }
+
+    // User accounts & synchronized cloud data (Private PII isolated)
+    match /users/{userId} {
+      allow get, delete: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+                    && isValidId(userId)
+                    && request.resource.data.userId == request.auth.uid
+                    && !request.resource.data.keys().hasAny(['history', 'statsEpoch', 'statsResetAt'])
+                    && !('focusStats' in request.resource.data.get('pomodoro', {}));
+      allow update: if isOwner(userId)
+                    && isValidId(userId)
+                    && (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid)
+                    && (!('userId' in resource.data) || resource.data.userId == request.auth.uid)
+                    && keepsServerOwnedStatsFields();
+
+      // Append-only focus session log (single source of truth for ALL focus stats).
+      // One document per session, id generated on the client => uploads are idempotent upserts.
+      match /sessions/{sessionId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId)
+                      && isValidId(userId)
+                      && isValidId(sessionId)
+                      && isValidSession(request.resource.data, userId, sessionId);
+        // Re-uploading the same session is a no-op (only syncedAt changes). The only real
+        // change allowed is turning it into a tombstone (user deleted it); never back.
+        allow update: if isOwner(userId)
+                      && isValidId(userId)
+                      && isValidId(sessionId)
+                      && isValidSession(request.resource.data, userId, sessionId)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'deletedAt', 'syncedAt'])
+                      && (resource.data.deleted == false || request.resource.data.deleted == true);
+        // Hard deletes are reserved for the admin migration script (Admin SDK bypasses rules).
+        allow delete: if false;
+      }
+
+      // Private assistant cloud memories scoped strictly to owning user
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId)
+                      && isValidId(userId)
+                      && isValidId(memoryId)
+                      && isValidMemory(request.resource.data, userId)
+                      && request.resource.data.createdAt == request.time
+                      && request.resource.data.updatedAt == request.time
+                      && (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid);
+        allow update: if isOwner(userId)
+                      && isValidId(userId)
+                      && isValidId(memoryId)
+                      && isValidMemory(request.resource.data, userId)
+                      && request.resource.data.createdAt == resource.data.createdAt
+                      && request.resource.data.updatedAt == request.time
+                      && (!('userId' in resource.data) || !('userId' in request.resource.data) || request.resource.data.userId == resource.data.userId)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'category', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(memoryId);
+      }
+    }
+
+    // Public Wanted Poster profiles & Most Wanted leaderboard (Zero private PII)
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 50;
+      allow create: if isOwner(userId)
+                    && isValidId(userId)
+                    && isValidPublicProfile(request.resource.data);
+      allow update: if isOwner(userId)
+                    && isValidId(userId)
+                    && isValidPublicProfile(request.resource.data)
+                    && request.resource.data.userId == resource.data.userId
+                    // Bounty/peak are recomputed from the session log, so they may go DOWN
+                    // (deleted sessions, admin reset). Only internal consistency is enforced.
+                    && request.resource.data.bounty >= request.resource.data.peakBounty * 0.6
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                      'displayName',
+                      'bio',
+                      'avatarEmoji',
+                      'avatarPhotoUrl',
+                      'level',
+                      'highestLevel',
+                      'rawFocusHours',
+                      'hardcorePercent',
+                      'streakDays',
+                      'sessionsCount',
+                      'bounty',
+                      'peakBounty',
+                      'bountyTier',
+                      'bountyVersion',
+                      'lastActiveDate',
+                      'lastDecayCheck',
+                      'streakFreezeWeek',
+                      'updatedAt'
+                    ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // Study Rooms for collaborative group focus
+    match /rooms/{roomCode} {
+      function parentRoom() {
+        return get(/databases/$(database)/documents/rooms/$(roomCode)).data;
+      }
+
+      function isRoomHost() {
+        return isSignedIn() && parentRoom().hostId == request.auth.uid;
+      }
+
+      function isNotKicked(roomData) {
+        return !('kickedUserIds' in roomData) || !(request.auth.uid in roomData.kickedUserIds);
+      }
+
+      function isNotMuted(roomData) {
+        return !('mutedUserIds' in roomData) || !(request.auth.uid in roomData.mutedUserIds);
+      }
+
+      allow get: if isSignedIn() && isValidId(roomCode);
+      allow list: if false;
+      allow create: if isSignedIn()
+                    && isValidId(roomCode)
+                    && request.resource.data.hostId == request.auth.uid
+                    && request.resource.data.code is string
+                    && request.resource.data.code.size() <= 16
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() <= 80;
+      allow update: if isSignedIn()
+                    && isValidId(roomCode)
+                    && (
+                      (
+                        resource.data.hostId == request.auth.uid
+                        && (!('mutedUserIds' in request.resource.data) || (request.resource.data.mutedUserIds is list && request.resource.data.mutedUserIds.size() <= 50))
+                        && (!('kickedUserIds' in request.resource.data) || (request.resource.data.kickedUserIds is list && request.resource.data.kickedUserIds.size() <= 50))
+                      )
+                      || (
+                        isNotKicked(resource.data)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt', 'memberCount'])
+                      )
+                    );
+      allow delete: if isSignedIn()
+                    && isValidId(roomCode)
+                    && resource.data.hostId == request.auth.uid;
+
+      // Room participants & live presence
+      match /members/{memberId} {
+        allow read: if isSignedIn() && isValidId(roomCode);
+        allow create: if isSignedIn()
+                      && isValidId(roomCode)
+                      && isValidId(memberId)
+                      && memberId == request.auth.uid
+                      && request.resource.data.userId == request.auth.uid
+                      && request.resource.data.displayName is string
+                      && request.resource.data.displayName.size() <= 80
+                      && (!('avatarPhotoUrl' in request.resource.data) || (request.resource.data.avatarPhotoUrl is string && request.resource.data.avatarPhotoUrl.size() <= 45000))
+                      && isNotKicked(parentRoom())
+                      && (
+                        !('locked' in parentRoom())
+                        || parentRoom().locked == false
+                        || parentRoom().hostId == request.auth.uid
+                      )
+                      && (
+                        !('isHost' in request.resource.data)
+                        || request.resource.data.isHost == false
+                        || parentRoom().hostId == request.auth.uid
+                      );
+        allow update: if isSignedIn()
+                      && isValidId(roomCode)
+                      && isValidId(memberId)
+                      && (!('avatarPhotoUrl' in request.resource.data) || (request.resource.data.avatarPhotoUrl is string && request.resource.data.avatarPhotoUrl.size() <= 45000))
+                      && (
+                        (
+                          memberId == request.auth.uid
+                          && (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid)
+                          && isNotKicked(parentRoom())
+                          && (
+                            !('isHost' in request.resource.data)
+                            || request.resource.data.isHost == resource.data.isHost
+                            || parentRoom().hostId == request.auth.uid
+                          )
+                        )
+                        || isRoomHost()
+                      );
+        allow delete: if isSignedIn()
+                      && isValidId(roomCode)
+                      && isValidId(memberId)
+                      && (memberId == request.auth.uid || isRoomHost());
+      }
+
+      // Room chat, reactions, nudges & system milestones
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isValidId(roomCode);
+        allow create: if isSignedIn()
+                      && isValidId(roomCode)
+                      && isValidId(messageId)
+                      && request.resource.data.senderId == request.auth.uid
+                      && request.resource.data.text is string
+                      && request.resource.data.text.size() <= 400
+                      && isNotKicked(parentRoom())
+                      && isNotMuted(parentRoom());
+        allow update, delete: if isSignedIn()
+                              && isValidId(roomCode)
+                              && isValidId(messageId)
+                              && (resource.data.senderId == request.auth.uid || isRoomHost());
+      }
+    }
+  }
+}

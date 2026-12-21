@@ -1,0 +1,15 @@
+{
+  "name": "peakus-stats-migration",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "inspect": "tsx migrate-stats.ts --mode=inspect",
+    "reset:dry": "tsx migrate-stats.ts --mode=reset",
+    "rebuild:dry": "tsx migrate-stats.ts --mode=rebuild",
+    "test": "tsx --test plan.test.ts"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "tsx": "^4.21.0"
+  }
+}

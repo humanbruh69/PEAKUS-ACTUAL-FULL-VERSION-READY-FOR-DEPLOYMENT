@@ -1,0 +1,418 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account data with settings, saved YouTube links, tasks, history, notes, and paused timer state",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "The Firebase Auth user ID"
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name"
+        },
+        "settings": {
+          "type": "object",
+          "description": "User preferences and timer settings"
+        },
+        "savedLinks": {
+          "type": "array",
+          "description": "User saved and pasted YouTube background and music links"
+        },
+        "tasks": {
+          "type": "array",
+          "description": "User focus tasks with icons, ordering, estimates, and subtasks"
+        },
+        "todos": {
+          "type": "array",
+          "description": "User Notion-style todo pages with status, icon, tags, subtasks, priority, and scheduled reminder timestamps"
+        },
+        "todoPrefs": {
+          "type": "object",
+          "description": "User todo reminder notification quote preferences and preferred database view mode"
+        },
+        "history": {
+          "type": "object",
+          "description": "Historical focus sessions and stats"
+        },
+        "notes": {
+          "type": "string",
+          "description": "User scratchpad notes"
+        },
+        "presets": {
+          "type": "array",
+          "description": "User custom Pomodoro timer presets"
+        },
+        "timer": {
+          "type": "object",
+          "description": "Last paused or idle timer state"
+        },
+        "pomodoro": {
+          "type": "object",
+          "description": "Pomodoro config, cycleTally, and daily focusStats map"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Unix timestamp in ms of last sync"
+        }
+      },
+      "required": ["userId", "updatedAt"]
+    },
+    "StudyRoom": {
+      "title": "StudyRoom",
+      "description": "Collaborative study room where friends focus together in real time",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Uppercase 6-8 character unique join code"
+        },
+        "name": {
+          "type": "string",
+          "description": "Study room title"
+        },
+        "hostId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the current room host"
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of the host"
+        },
+        "timerMode": {
+          "type": "string",
+          "description": "Synced or independent timer mode (infinite rooms strictly enforce synced)"
+        },
+        "nowMode": {
+          "type": "boolean",
+          "description": "Whether the room host enabled synced NOW Mode display across the room"
+        },
+        "timer": {
+          "type": "object",
+          "description": "Synchronized room timer state including drift-free targetEndTime, optional infinite count-up runs/runStart/elapsedMs, and finishEvent"
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Whether new joins are temporarily locked by host"
+        },
+        "closed": {
+          "type": "boolean",
+          "description": "Whether the room was explicitly closed by the host"
+        },
+        "maxMembers": {
+          "type": "number",
+          "description": "Maximum allowed active participants in the room"
+        },
+        "sharedGoalTitle": {
+          "type": "string",
+          "description": "Shared room study goal label"
+        },
+        "sharedGoalTargetMs": {
+          "type": "number",
+          "description": "Collective room focus target in milliseconds"
+        },
+        "groupHardcore": {
+          "type": "boolean",
+          "description": "Whether the room encourages synchronized Group Hardcore sessions"
+        },
+        "sharedSpace": {
+          "type": "object",
+          "description": "Active YouTube Space background shared by the room host for all participants, including optional simultaneous playback anchors (startedAt, anchorSeconds, durationSeconds)"
+        },
+        "sprintStartAt": {
+          "type": "number",
+          "description": "Unix timestamp in ms when a scheduled 60s group sprint begins"
+        },
+        "mutedUserIds": {
+          "type": "array",
+          "description": "Bounded list of user UIDs muted in chat by the host"
+        },
+        "kickedUserIds": {
+          "type": "array",
+          "description": "Bounded list of user UIDs removed from the room by the host"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Unix timestamp in ms of room creation"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Unix timestamp in ms of last room activity"
+        },
+        "memberCount": {
+          "type": "number",
+          "description": "Last known active member count"
+        }
+      },
+      "required": ["code", "name", "hostId", "timerMode", "createdAt", "updatedAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Member presence record inside a study room",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Member display name"
+        },
+        "status": {
+          "type": "string",
+          "description": "Current status (focusing, break, idle)"
+        },
+        "timerMode": {
+          "type": "string",
+          "description": "Member active timer mode (pomodoro, countdown, infinite)"
+        },
+        "timerPhase": {
+          "type": "string",
+          "description": "Current timer phase (focus, short, long)"
+        },
+        "timerRemainingMs": {
+          "type": "number",
+          "description": "Remaining milliseconds on member timer at last presence update"
+        },
+        "timerTargetEndAt": {
+          "type": ["number", "null"],
+          "description": "Epoch timestamp when active timer finishes so partners compute live ticking countdowns without per-second writes"
+        },
+        "timerElapsedMs": {
+          "type": "number",
+          "description": "Accumulated elapsed milliseconds for an active infinite count-up timer"
+        },
+        "timerRunStart": {
+          "type": ["number", "null"],
+          "description": "Epoch timestamp when current infinite timer run resumed"
+        },
+        "nowMode": {
+          "type": "boolean",
+          "description": "Whether member has personal NOW Mode enabled"
+        },
+        "currentTask": {
+          "type": "string",
+          "description": "Active task title"
+        },
+        "activeTaskDone": {
+          "type": "boolean",
+          "description": "Whether the member's visible room task is marked completed"
+        },
+        "hardcoreMode": {
+          "type": "boolean",
+          "description": "Whether the member currently has Hardcore Mode active"
+        },
+        "level": {
+          "type": "number",
+          "description": "Member Season 1 Focus Level (1-190)"
+        },
+        "highestLevel": {
+          "type": "number",
+          "description": "Member peak Season 1 Level achieved"
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short member bio shown on their Flex Card"
+        },
+        "avatarEmoji": {
+          "type": "string",
+          "description": "Custom avatar emblem selected by the member"
+        },
+        "avatarPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000,
+          "description": "Optional compressed profile photo data URL or HTTPS avatar URL"
+        },
+        "totalFocusHours": {
+          "type": "number",
+          "description": "Lifetime focus hours for Flex Card display"
+        },
+        "hardcorePercent": {
+          "type": "number",
+          "description": "Percentage of focus hours completed in Hardcore Mode"
+        },
+        "streakDays": {
+          "type": "number",
+          "description": "Current daily focus streak"
+        },
+        "bounty": {
+          "type": "number",
+          "description": "Current One Piece-style Berry bounty"
+        },
+        "peakBounty": {
+          "type": "number",
+          "description": "Highest Berry bounty achieved"
+        },
+        "bountyTier": {
+          "type": "string",
+          "description": "Pirate bounty tier (Rookie, Supernova, Warlord, Yonko, Pirate King)"
+        },
+        "todayFocusMs": {
+          "type": "number",
+          "description": "Focus milliseconds completed today"
+        },
+        "isHost": {
+          "type": "boolean",
+          "description": "Whether this member is the room host"
+        },
+        "joinedAt": {
+          "type": "number",
+          "description": "Timestamp when member joined"
+        },
+        "lastActive": {
+          "type": "number",
+          "description": "Heartbeat timestamp"
+        }
+      },
+      "required": ["userId", "displayName", "status", "joinedAt", "lastActive"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Publicly shareable Season 1 Flex Card profile with zero private PII",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Public display name" },
+        "bio": { "type": "string", "description": "Short user bio (max 160 chars)" },
+        "avatarEmoji": { "type": "string", "description": "Optional avatar emblem" },
+        "avatarPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000,
+          "description": "Optional compressed profile photo data URL or HTTPS avatar URL"
+        },
+        "level": { "type": "number", "description": "Current Season 1 level (1-190)" },
+        "highestLevel": { "type": "number", "description": "Peak Season 1 level achieved (1-190)" },
+        "rawFocusHours": { "type": "number", "description": "Total logged focus hours" },
+        "hardcorePercent": { "type": "number", "description": "Hardcore Mode focus share percentage (0-100)" },
+        "streakDays": { "type": "number", "description": "Current active daily streak" },
+        "sessionsCount": { "type": "number", "description": "Completed focus sessions count" },
+        "bounty": { "type": "number", "description": "Current Berry bounty (>= 100,000)" },
+        "peakBounty": { "type": "number", "description": "Highest Berry bounty achieved" },
+        "bountyTier": {
+          "type": "string",
+          "enum": ["Rookie", "Supernova", "Warlord", "Yonko", "Pirate King"],
+          "description": "Pirate bounty rank tier"
+        },
+        "bountyVersion": { "type": "number", "description": "Bounty schema version (1)" },
+        "lastActiveDate": { "type": ["string", "null"], "description": "Local YYYY-MM-DD of last completed focus session" },
+        "lastDecayCheck": { "type": ["string", "null"], "description": "Local YYYY-MM-DD when inactivity decay was last evaluated" },
+        "streakFreezeWeek": { "type": ["string", "null"], "description": "ISO week YYYY-Www when weekly Streak Freeze was consumed" },
+        "updatedAt": { "type": "number", "description": "Unix timestamp in ms" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "bio",
+        "avatarEmoji",
+        "level",
+        "highestLevel",
+        "rawFocusHours",
+        "hardcorePercent",
+        "streakDays",
+        "sessionsCount",
+        "bounty",
+        "peakBounty",
+        "bountyTier",
+        "bountyVersion",
+        "updatedAt"
+      ]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Chat message, encouragement reaction, nudge, or system milestone inside a study room",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Message unique identifier"
+        },
+        "senderId": {
+          "type": "string",
+          "description": "Firebase Auth UID of sender"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of sender"
+        },
+        "text": {
+          "type": "string",
+          "description": "Text message content, reaction emoji, or nudge"
+        },
+        "type": {
+          "type": "string",
+          "description": "Type of message: chat, reaction, system, or nudge"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Timestamp when message was sent"
+        }
+      },
+      "required": ["id", "senderId", "senderName", "text", "type", "createdAt"]
+    },
+    "AssistantMemory": {
+      "title": "AssistantMemory",
+      "description": "Cloud-backed long-term memory entry for Peakus CLI assistant scoped per user",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the memory owner"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Concise memory statement (preference, fact, study context, or project goal)"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["preference", "fact", "study", "project"],
+          "description": "Memory category classification"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when last updated"
+        }
+      },
+      "required": ["content", "category", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user account document storing all synced cloud data"
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": "AssistantMemory",
+      "description": "Private real-time Peakus CLI assistant memories scoped to the owning user"
+    },
+    "/publicProfiles/{userId}": {
+      "schema": "PublicProfile",
+      "description": "Public Season 1 Flex Card profile readable by signed-in room participants"
+    },
+    "/rooms/{roomCode}": {
+      "schema": "StudyRoom",
+      "description": "Study room metadata and shared timer state"
+    },
+    "/rooms/{roomCode}/members/{memberId}": {
+      "schema": "RoomMember",
+      "description": "Presence of active participants in this study room"
+    },
+    "/rooms/{roomCode}/messages/{messageId}": {
+      "schema": "RoomMessage",
+      "description": "Real-time room chat and motivation reaction messages"
+    }
+  }
+}
