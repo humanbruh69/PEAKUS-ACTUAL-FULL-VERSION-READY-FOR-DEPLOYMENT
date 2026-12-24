@@ -302,7 +302,7 @@ test('Peakus CLI fastfetch builder formats live workspace specs and handle clean
     thinkLevel: 'LOW',
     webSearchEnabled: true,
     systemPresetId: 'code_reviewer',
-    apiKey: '[REDACTED-SECRET]',
+    apiKey: 'sample-secret-value-1234',
     serverKeyConfigured: true,
     notes: 'Line 1\nLine 2',
     tasks: [
@@ -329,7 +329,7 @@ test('Peakus CLI fastfetch builder formats live workspace specs and handle clean
   const tasksRow = ff.rows.find(r => r.key === 'tasks');
   assert.equal(tasksRow?.value, '1 focus · 1 done · 1 todo');
   const keyRow = ff.rows.find(r => r.key === 'key');
-  assert.match(keyRow?.value || '', /^BYOK \(AIzaSy/);
+  assert.equal(keyRow?.value, 'BYOK (sample••••1234)');
   const bountyRow = ff.rows.find(r => r.key === 'bounty');
   assert.equal(bountyRow?.value, '฿ 348,000,000 (Warlord)');
 
