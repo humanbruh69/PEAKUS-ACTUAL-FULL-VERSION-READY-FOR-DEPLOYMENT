@@ -328,3 +328,14 @@ export async function fetchWeatherSummary(
   } catch {}
   return getStoredWeatherSummary();
 }
+
+// Open-Meteo returns both fields in the selected city's local ISO time.
+export function nextForecastIndex(hours: string[], currentTime?: string): number {
+  if (!currentTime) return 0;
+  const index = hours.findIndex(hour => hour > currentTime);
+  return index < 0 ? hours.length : index;
+}
+
+export function forecastWeekday(date: string, locale?: string): string {
+  return new Date(date).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' });
+}

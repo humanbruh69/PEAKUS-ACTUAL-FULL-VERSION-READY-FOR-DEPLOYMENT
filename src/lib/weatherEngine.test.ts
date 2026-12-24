@@ -7,6 +7,8 @@ import {
   formatTemperature,
   formatWindDir,
   getWeatherConditionInfo,
+  nextForecastIndex,
+  forecastWeekday,
   parseGeocodingResults,
   buildFallbackWeatherSummary,
 } from './weatherEngine.ts';
@@ -79,4 +81,15 @@ test('buildFallbackWeatherSummary returns clean default payload with accurate ci
   assert.equal(fallback.tempUnit, 'C');
   assert.equal(fallback.conditionDesc, 'Clear sky');
   assert.ok(typeof fallback.updatedAt === 'number');
+});
+
+test('next forecast follows city time across midnight without wrapping to old data', () => {
+  const hours = ['2026-04-30T23:00', '2026-05-01T00:00'];
+  assert.equal(nextForecastIndex(hours, '2026-04-30T23:45'), 1);
+  assert.equal(nextForecastIndex(hours, '2026-05-01T00:00'), 2);
+  assert.equal(nextForecastIndex(hours), 0);
+});
+
+test('forecast calendar dates keep their weekday in every viewer time zone', () => {
+  assert.equal(forecastWeekday('2026-05-01', 'en-US'), 'Fri');
 });
