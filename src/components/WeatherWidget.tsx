@@ -32,6 +32,8 @@ import {
   formatWindDir,
   formatTemperature,
   getWeatherConditionInfo,
+  nextForecastIndex,
+  forecastWeekday,
   parseGeocodingResults,
   getStoredWeatherLocation,
   getStoredTempUnit,
@@ -362,12 +364,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
   const current = data?.current;
   const condition = current ? getWeatherConditionInfo(current.weather_code, current.is_day) : null;
 
-  let currentHourIdx = 0;
-  if (data?.hourly?.time) {
-    const nowTs = new Date();
-    const foundIdx = data.hourly.time.findIndex((t: string) => new Date(t) > nowTs);
-    currentHourIdx = foundIdx === -1 ? 0 : foundIdx;
-  }
+  const currentHourIdx = nextForecastIndex(data?.hourly?.time ?? [], current?.time);
 
   const hourlyData: HourlyItem[] = data?.hourly?.time
     ? data.hourly.time
@@ -388,7 +385,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
 
   const dailyData: DailyItem[] = data?.daily?.time
     ? data.daily.time.map((timeStr: string, i: number): DailyItem => ({
-        date: new Date(timeStr).toLocaleDateString([], { weekday: 'short' }),
+        date: forecastWeekday(timeStr),
         max: data.daily.temperature_2m_max?.[i] ?? 25,
         min: data.daily.temperature_2m_min?.[i] ?? 15,
         code: data.daily.weather_code?.[i] ?? 0,
