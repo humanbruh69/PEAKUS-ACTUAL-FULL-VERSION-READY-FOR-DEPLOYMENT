@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  ArrowLeft, ArrowRight, AudioLines, Building2, ChevronDown, CloudRain, Coffee,
+  Compass, Grid2X2, Headphones, Heart, LayoutGrid, MessageCircle, MountainSnow,
+  PanelsTopLeft, Play, Search, Trees, UsersRound, Volume2, VolumeX, X,
+} from 'lucide-react';
+import './spaces.css';
 import { Icon } from './Icons';
 import type { Settings, TimerPhase, TimerStatus, ModeKey } from '../types';
 import { fmtClock } from '../lib/utils';
@@ -46,6 +52,11 @@ import {
   isSpaceRoomActive,
   type SpaceAudioBlocker,
 } from '../lib/spacesExperience';
+
+const categoryIcons = {
+  all: Grid2X2, nature: Trees, cafe: Coffee, window: PanelsTopLeft,
+  lofi: Headphones, city: Building2, ocean: CloudRain,
+};
 
 interface SpaceExperienceProps {
   settings: Settings;
@@ -141,7 +152,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   const [spacesDrawerOpen, setSpacesDrawerOpen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false);
-  const [leftNavCollapsed, setLeftNavCollapsed] = useState(false);
+
 
   // Timer card collapse & pace state
   const [timerCollapsed, setTimerCollapsed] = useState(false);
@@ -152,8 +163,9 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   const [catalogTab, setCatalogTab] = useState<'videos' | 'favorites'>('videos');
   const [catalogCategory, setCatalogCategory] = useState<SpaceCategory>('all');
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [pendingScene, setPendingScene] = useState<SpacePreset | null>(null);
   const [miniBarExpanded, setMiniBarExpanded] = useState(false);
-  const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
 
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoriteSpaceIds());
   const [customSpaces, setCustomSpaces] = useState<SpacePreset[]>(() => loadCustomSpaces());
@@ -294,18 +306,6 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
     });
   }, [allSpacesPool, catalogCategory, catalogQuery, catalogTab, favoriteIds, detectedYouTubeId]);
 
-  useEffect(() => {
-    if (!spacesDrawerOpen) return;
-    const activeChipEl = chipRefs.current[catalogCategory];
-    if (activeChipEl && typeof activeChipEl.scrollIntoView === 'function') {
-      activeChipEl.scrollIntoView({
-        inline: 'nearest',
-        block: 'nearest',
-        behavior: animDisabled ? 'auto' : 'smooth',
-      });
-    }
-  }, [catalogCategory, spacesDrawerOpen, animDisabled]);
-
   const handleToggleFav = (youtubeId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     const match = allSpacesPool.find(sp => sp.youtubeId === youtubeId);
@@ -343,7 +343,8 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
         startedAt: now,
         anchorSeconds: 0,
       });
-      onToast(`Space set: ${preset.title}`);
+      setSpacesDrawerOpen(false);
+      setPendingScene(null);
     } catch {
       onToast('Could not apply space.', 'err');
     }
@@ -394,81 +395,164 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   const totalCycles = 4;
   const currentCycle = Math.min(totalCycles, Math.max(0, timerState.cycle));
 
-  // Gate: Study Spaces only works when inside an active Study Room
+  useEffect(() => {
+    const closePanel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setSpacesDrawerOpen(false);
+      setChatDrawerOpen(false);
+      setToolsDrawerOpen(false);
+      setShowPaceMenu(false);
+    };
+    window.addEventListener('keydown', closePanel);
+    return () => window.removeEventListener('keydown', closePanel);
+  }, []);
+
+  // Confirm a lobby choice before changing playback for everyone in the room.
+  useEffect(() => {
+    if (inRoom && pendingScene) setSpacesDrawerOpen(true);
+  }, [inRoom, pendingScene]);
+
+  const openCatalog = () => {
+    setToolsDrawerOpen(false);
+    setChatDrawerOpen(false);
+    setSpacesDrawerOpen(true);
+  };
+
+  const gallery = (
+    <section className="spaces-gallery" aria-label="Space library">
+      {inRoom && pendingScene && (
+        <div className="spaces-pending">
+          <span>Share <b>{pendingScene.title}</b> with this room?</span>
+          <button onClick={() => handleSelectPreset(pendingScene)}>Play for everyone</button>
+          <button onClick={() => setPendingScene(null)} aria-label="Dismiss selection"><X /></button>
+        </div>
+      )}
+      <div className="spaces-controls">
+        <div className="spaces-tabs">
+          <button aria-pressed={catalogTab === 'videos'} onClick={() => setCatalogTab('videos')}>
+            <Compass />Explore
+          </button>
+          <button aria-pressed={catalogTab === 'favorites'} onClick={() => setCatalogTab('favorites')}>
+            <Heart />Favorites <small>{favoriteIds.length}</small>
+          </button>
+        </div>
+        <form className="spaces-search" onSubmit={e => {
+          e.preventDefault();
+          if (inRoom && detectedYouTubeId) void handleApplyCustomLink();
+        }}>
+          <Search />
+          <input
+            placeholder={inRoom ? 'Search or paste a YouTube link' : 'Search spaces or creators'}
+            aria-label={inRoom ? 'Search or paste a YouTube link' : 'Search spaces or creators'}
+            value={catalogQuery}
+            onChange={e => setCatalogQuery(e.target.value)}
+          />
+          {catalogQuery && <button type="button" aria-label="Clear search" onClick={() => setCatalogQuery('')}><X /></button>}
+          {inRoom && detectedYouTubeId && <button type="submit">Play</button>}
+        </form>
+      </div>
+      <div className="spaces-categories" aria-label="Categories">
+        {SPACE_CATEGORIES.map(({ id, label }) => {
+          const Symbol = categoryIcons[id];
+          return (
+            <button key={id} aria-pressed={catalogCategory === id}
+              onClick={() => setCatalogCategory(id)}>
+              <Symbol />{label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="spaces-results">
+        {!filteredSpaces.length ? (
+          <div className="spaces-empty" role="status">
+            {catalogTab === 'favorites' && !favoriteIds.length
+              ? 'Tap a heart to save a space here.'
+              : 'No spaces match these filters.'}
+            <button onClick={() => {
+              setCatalogCategory('all');
+              setCatalogTab('videos');
+              setCatalogQuery('');
+            }}>Show all spaces</button>
+          </div>
+        ) : (
+          <div className="spaces-grid">
+            {filteredSpaces.map(preset => {
+              const { youtubeId, title, author, category } = preset;
+              const current = inRoom && currentActiveSpace.youtubeId === youtubeId;
+              const saved = favoriteIds.includes(youtubeId);
+              return (
+                <article className="spaces-tile" key={youtubeId} data-current={current}>
+                  <button className="spaces-scene" onClick={() => {
+                    if (inRoom) return handleSelectPreset(preset);
+                    setPendingScene(preset);
+                    onOpenRooms?.();
+                  }}
+                    aria-label={inRoom ? 'Play ' + title : 'Join a room to use ' + title}>
+                    <span className="spaces-art" data-category={category}>
+                      <img loading="lazy" alt="" src={getSpaceThumbnailUrl(youtubeId)}
+                        onError={e => { e.currentTarget.hidden = true; }} />
+                      <span className="spaces-action">{inRoom ? <Play /> : <UsersRound />}</span>
+                      {current && <span className="spaces-live"><AudioLines />Playing</span>}
+                    </span>
+                    <strong>{title}</strong>
+                    <span>{author}</span>
+                  </button>
+                  <button className="spaces-save" aria-pressed={saved}
+                    aria-label={(saved ? 'Remove from favorites: ' : 'Add to favorites: ') + title}
+                    onClick={e => handleToggleFav(youtubeId, e)}>
+                    <Heart fill={saved ? 'currentColor' : 'none'} />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
   if (!inRoom) {
     return (
-      <div className="absolute inset-0 z-30 flex items-center justify-center p-4 pointer-events-auto font-sans">
-        <motion.div
-          initial={animDisabled ? false : { opacity: 0, y: 12, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-          className="w-full max-w-md rounded-3xl bg-[#0e101c]/82 backdrop-blur-2xl border border-white/15 p-6 sm:p-7 text-center text-white shadow-2xl"
-          data-testid="spaceRoomRequiredGate"
-        >
-          <div className="mx-auto mb-4 w-12 h-12 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-text)]">
-            <Icon name="users" className="w-6 h-6" />
-          </div>
-          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-            Join a Study Room to Enter Spaces
-          </h2>
-          <p className="mt-2 text-xs sm:text-sm text-white/65 leading-relaxed">
-            Study Spaces share a distraction-free video room background, synced timer options, and group chat exclusively inside active Study Rooms.
-          </p>
-
-          <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onOpenRooms?.()}
-              data-testid="spaceGateOpenRoomsBtn"
-              className="px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs sm:text-sm font-semibold shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
-            >
-              <Icon name="users" className="w-4 h-4" />
-              <span>Join or Create Room</span>
+      <main className="spaces-ui spaces-lobby" data-testid="spaceRoomRequiredGate">
+        <div className="spaces-wrap">
+          <header>
+            <button onClick={() => onSwitchMode?.('focus')} data-testid="spaceGateBackFocusBtn">
+              <ArrowLeft />Back to Focus
             </button>
-            <button
-              type="button"
-              onClick={() => onSwitchMode?.('focus')}
-              data-testid="spaceGateBackFocusBtn"
-              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs sm:text-sm font-semibold text-white active:scale-95 transition-all"
-            >
-              Back to Focus
+            <nav aria-label="Modes">
+              <button onClick={() => onSwitchMode?.('home')}>Home</button>
+              <button onClick={() => onSwitchMode?.('ambient')}>Ambient</button>
+            </nav>
+          </header>
+          <section className="spaces-hero">
+            <div><MountainSnow /> PEAKUS</div>
+            <h1>Study Spaces</h1>
+            <p>Join a room to share a scene, chat and focus together.</p>
+            <button data-testid="spaceGateOpenRoomsBtn" onClick={() => {
+              setPendingScene(null);
+              onOpenRooms?.();
+            }}>
+              <UsersRound />Join or create a room<ArrowRight />
             </button>
-          </div>
-
-          <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-center gap-1.5">
-            {(
-              [
-                { id: 'home', label: 'Home' },
-                { id: 'focus', label: 'Focus' },
-                { id: 'ambient', label: 'Ambient' },
-                { id: 'spaces', label: 'Spaces' },
-              ] as const
-            ).map(m => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onSwitchMode?.(m.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
-                  settings.mode === m.id
-                    ? 'bg-white/15 text-white border border-white/20'
-                    : 'text-white/55 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </motion.div>
-      </div>
+          </section>
+          {gallery}
+        </div>
+      </main>
     );
   }
 
   return (
-    <div className="absolute inset-0 pointer-events-none select-none z-20 overflow-hidden font-sans">
-      {/* 1. COMPACT TOP-RIGHT FLOATING TIMER HUD */}
+    <div className="spaces-ui spaces-session">
+      <button className="spaces-room sp-glass" onClick={onOpenRooms} data-testid="spaceRoomsBtn" aria-label={`Manage study room ${currentRoomCode}`}>
+        <UsersRound />
+        <span><strong>{activeRoom?.name || 'Study room'}</strong>
+          <small>{currentRoomCode} · {roomMembers.length || 1} studying</small>
+        </span>
+        <ChevronDown />
+      </button>
       <aside
         aria-label="Study Space Timer"
-        className="space-hud-scale absolute top-2.5 right-2.5 sm:top-4 sm:right-5 pointer-events-auto z-30 max-w-[calc(100vw-20px)]"
+        className="absolute top-2.5 right-2.5 sm:top-4 sm:right-5 pointer-events-auto z-30 max-w-[calc(100vw-20px)]"
       >
         <motion.div
           layout={!animDisabled}
@@ -608,7 +692,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
             </div>
           ) : (
             <>
-              {/* Hero 28px Time Readout */}
+
               <div
                 className="sp-timer-time text-center py-1"
                 style={clockFontStyle}
@@ -617,6 +701,10 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
                 {spaceTimerDisplay}
               </div>
 
+              {!isInfinite && !effectiveNow && timerState.durationMs > 0 && (
+                <progress className="spaces-progress" aria-label="Session progress"
+                  max={timerState.durationMs} value={Math.max(0, timerState.durationMs - timerState.remainingMs)} />
+              )}
               {/* Action Buttons: Pause (accent), Finish (subtle outline), Reset (icon) */}
               <div className="flex items-center justify-center gap-1.5 mt-1.5">
                 <button
@@ -704,82 +792,27 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
         </motion.div>
       </aside>
 
-      {/* 2. LEFT-SIDE COLLAPSIBLE FLOATING RAIL (44px glass targets, 18px icons, 10px labels) */}
-      {leftNavCollapsed ? (
-        <button
-          type="button"
-          className="space-hud-scale space-hud-rail-anchor sp-glass pointer-events-auto z-30 w-11 h-11 rounded-xl text-white hover:bg-white/15 flex items-center justify-center font-bold text-sm"
-          onClick={() => setLeftNavCollapsed(false)}
-          title="Expand navigation"
-          aria-label="Expand navigation"
-          data-testid="spaceNavExpandBtn"
-        >
-          &gt;
+      <nav className="spaces-dock sp-glass" aria-label="Study Space Navigation">
+        <button onClick={openCatalog} aria-expanded={spacesDrawerOpen} aria-label="Spaces Catalog" data-testid="spaceCatalogBtn">
+          <Compass /><span>Spaces</span>
         </button>
-      ) : (
-        <nav
-          aria-label="Study Space Navigation"
-          className="space-hud-scale space-hud-rail-anchor sp-glass sp-rail pointer-events-auto z-30"
-        >
-          <button
-            type="button"
-            className="w-11 h-7 rounded-lg text-white/55 hover:text-white hover:bg-white/10 transition-colors flex items-center justify-center font-bold text-xs"
-            onClick={() => setLeftNavCollapsed(true)}
-            title="Collapse navigation"
-            aria-label="Collapse navigation"
-            data-testid="spaceNavCollapseBtn"
-          >
-            &lt;
-          </button>
-
-          <button
-            type="button"
-            className={`sp-rail-btn${spacesDrawerOpen ? ' is-active' : ''}`}
-            onClick={() => {
-              setSpacesDrawerOpen(prev => !prev);
-              setChatDrawerOpen(false);
-            }}
-            aria-expanded={spacesDrawerOpen}
-            aria-label="Spaces Catalog"
-            title="Spaces Catalog: Browse ambient video backgrounds"
-            data-testid="spaceCatalogBtn"
-          >
-            <Icon name="compass" />
-            <span className="sp-rail-label">Spaces</span>
-          </button>
-
-          <button
-            type="button"
-            className={`sp-rail-btn${chatDrawerOpen ? ' is-active' : ''}`}
-            onClick={() => {
-              setChatDrawerOpen(prev => !prev);
-              setSpacesDrawerOpen(false);
-            }}
-            aria-expanded={chatDrawerOpen}
-            aria-label="Study Room Chat"
-            title="Room Chat: Chat and celebrate with group members"
-            data-testid="spaceChatBtn"
-          >
-            <Icon name="messageSquare" />
-            <span className="sp-rail-label">Chat</span>
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-          </button>
-
-          <div className="w-6 h-px bg-white/15" />
-
-          <button
-            type="button"
-            className="sp-rail-btn"
-            onClick={onOpenRooms}
-            title={`Room ${currentRoomCode} (${roomMembers.length} active). Click to manage.`}
-            aria-label="Study Rooms"
-            data-testid="spaceRoomsBtn"
-          >
-            <Icon name="users" />
-            <span className="sp-rail-label">{roomMembers.length || 1}</span>
-          </button>
-        </nav>
-      )}
+        <button aria-label="Study Room Chat" data-testid="spaceChatBtn" aria-expanded={chatDrawerOpen}
+          onClick={() => { setToolsDrawerOpen(false); setChatDrawerOpen(true); }}>
+          <MessageCircle /><span>Chat</span>
+        </button>
+        <button onClick={openCatalog} className="spaces-track">
+          <AudioLines /><span><small>Now playing</small><strong>{currentActiveSpace.title}</strong></span>
+        </button>
+        <button onClick={spaceAudioBlockedBy ? openCatalog : onToggleSpaceMuted}
+          title={getSpaceAudioBlockMessage(spaceAudioBlockedBy) || undefined}>
+          {spaceMuted || spaceAudioBlockedBy || !spaceVolume ? <VolumeX /> : <Volume2 />}
+          <span>{spaceAudioBlockedBy ? 'Audio' : spaceMuted ? 'Unmute' : 'Mute'}</span>
+        </button>
+        <button onClick={() => setToolsDrawerOpen(prev => !prev)} aria-expanded={toolsDrawerOpen}
+          data-testid="spaceRetractableToggle">
+          <LayoutGrid /><span>Tools</span>
+        </button>
+      </nav>
 
       {/* Dim Scrim behind slide-out drawers */}
       <AnimatePresence>
@@ -808,195 +841,14 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
             animate={{ x: 0, opacity: 1 }}
             exit={animDisabled ? undefined : { x: -420, opacity: 0 }}
             transition={animDisabled ? { duration: 0 } : { type: 'spring', stiffness: 390, damping: 32 }}
-            className="sp-glass sp-drawer"
+            className="sp-glass sp-drawer spaces-library"
             data-testid="spaceCatalogDrawer"
           >
-            {/* Compact 44px single-row header */}
-            <div className="sp-drawer-head">
-              <button
-                type="button"
-                className="sp-icon-btn"
-                onClick={() => setSpacesDrawerOpen(false)}
-                aria-label="Close catalog"
-              >
-                <Icon name="arrowLeft" className="w-4 h-4" />
-              </button>
-
-              <div className="sp-tabs-pill" role="tablist" aria-label="Spaces catalog view">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={catalogTab === 'videos'}
-                  className={`sp-tab-btn${catalogTab === 'videos' ? ' is-active' : ''}`}
-                  onClick={() => setCatalogTab('videos')}
-                >
-                  {catalogTab === 'videos' && (
-                    <motion.span
-                      layoutId="catalogTabUnderline"
-                      className="sp-tab-indicator"
-                      transition={animDisabled ? { duration: 0 } : { type: 'spring', stiffness: 460, damping: 34 }}
-                    />
-                  )}
-                  <span className="sp-tab-label">Videos</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={catalogTab === 'favorites'}
-                  data-testid="spaceCatalogFavoritesTab"
-                  className={`sp-tab-btn${catalogTab === 'favorites' ? ' is-active' : ''}`}
-                  onClick={() => {
-                    setCatalogTab('favorites');
-                    setCatalogCategory('all');
-                    setCatalogQuery('');
-                  }}
-                >
-                  {catalogTab === 'favorites' && (
-                    <motion.span
-                      layoutId="catalogTabUnderline"
-                      className="sp-tab-indicator"
-                      transition={animDisabled ? { duration: 0 } : { type: 'spring', stiffness: 460, damping: 34 }}
-                    />
-                  )}
-                  <span className="sp-tab-label">Favorites ({favoriteIds.length})</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Single merged 40px Search / YouTube URL input + 30px chips */}
-            <div className="sp-controls-band">
-              <form
-                className="sp-search-form"
-                onSubmit={e => {
-                  e.preventDefault();
-                  if (detectedYouTubeId) {
-                    void handleApplyCustomLink();
-                  }
-                }}
-              >
-                <span className="sp-search-icon" aria-hidden="true">
-                  <Icon name="search" className="w-4 h-4" />
-                </span>
-                <input
-                  type="text"
-                  placeholder="Search or paste a YouTube link"
-                  value={catalogQuery}
-                  onChange={e => setCatalogQuery(e.target.value)}
-                  className={`sp-search-input${detectedYouTubeId ? ' has-play' : ''}`}
-                  aria-label="Search or paste a YouTube link"
-                />
-                {detectedYouTubeId ? (
-                  <button
-                    type="submit"
-                    className="sp-search-play-btn"
-                    title="Play this YouTube video as your room space"
-                  >
-                    <span>Play</span>
-                    <span aria-hidden="true">▶</span>
-                  </button>
-                ) : (
-                  catalogQuery && (
-                    <button
-                      type="button"
-                      className="sp-search-clear"
-                      onClick={() => setCatalogQuery('')}
-                      aria-label="Clear search"
-                    >
-                      <Icon name="x" className="w-3.5 h-3.5" />
-                    </button>
-                  )
-                )}
-              </form>
-
-              <div className="sp-chips-fade">
-                <div className="sp-chips-row">
-                  {SPACE_CATEGORIES.map(cat => {
-                    const active = catalogCategory === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        ref={el => {
-                          chipRefs.current[cat.id] = el;
-                        }}
-                        type="button"
-                        className={`sp-chip${active ? ' is-active' : ''}`}
-                        onClick={() => setCatalogCategory(cat.id)}
-                      >
-                        <span>{cat.emoji}</span>
-                        <span>{cat.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Space Grid = Main Content */}
-            <div className="sp-grid-scroll">
-              <div className="sp-grid-sticky-head">
-                <span>{catalogTab === 'favorites' ? 'Favorite Spaces' : 'Featured Spaces'}</span>
-                <span>{filteredSpaces.length}</span>
-              </div>
-
-              {filteredSpaces.length === 0 ? (
-                <div className="text-center py-10 px-3 text-white/50 text-xs leading-[1.4] tracking-normal">
-                  {detectedYouTubeId
-                    ? 'Tap Play ▶ above to launch this YouTube link in your room!'
-                    : 'No spaces found. Try another search or paste any YouTube link above.'}
-                </div>
-              ) : (
-                <div className="sp-grid">
-                  {filteredSpaces.map(preset => {
-                    const isCurrent = currentActiveSpace.youtubeId === preset.youtubeId;
-                    const isFav = favoriteIds.includes(preset.youtubeId);
-                    return (
-                      <div
-                        key={preset.youtubeId}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleSelectPreset(preset)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter' || e.key === ' ') handleSelectPreset(preset);
-                        }}
-                        className={`sp-card${isCurrent ? ' is-current' : ''}`}
-                      >
-                        <img
-                          src={getSpaceThumbnailUrl(preset.youtubeId)}
-                          alt={preset.title}
-                          className="sp-card-img"
-                          loading="lazy"
-                        />
-                        <div className="sp-card-scrim" aria-hidden="true" />
-
-                        {isCurrent && (
-                          <span className="sp-eq-badge" aria-label="Now playing">
-                            <span className="sp-eq-bar" />
-                            <span className="sp-eq-bar" />
-                            <span className="sp-eq-bar" />
-                          </span>
-                        )}
-
-                        <button
-                          type="button"
-                          className={`sp-card-fav${isFav ? ' is-fav' : ''}`}
-                          onClick={e => handleToggleFav(preset.youtubeId, e)}
-                          aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'}
-                        >
-                          <Icon
-                            name="heart"
-                            className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`}
-                          />
-                        </button>
-
-                        <span className="sp-card-title">{preset.title}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
+            <header className="spaces-library-head">
+              <h2>Choose a space</h2>
+              <button onClick={() => setSpacesDrawerOpen(false)} aria-label="Close catalog"><X /></button>
+            </header>
+            {gallery}
             {/* Now-Playing 52px Mini Bar (expandable) */}
             <div className="sp-mini-footer">
               {spaceAudioBlockedBy && (
@@ -1034,6 +886,8 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
                   <img
                     src={getSpaceThumbnailUrl(currentActiveSpace.youtubeId)}
                     alt=""
+                    key={currentActiveSpace.youtubeId}
+                    onError={e => { e.currentTarget.hidden = true; }}
                     className="sp-mini-thumb"
                   />
                   <div className="sp-mini-meta">
@@ -1207,7 +1061,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
                 onClick={() => setChatDrawerOpen(false)}
                 aria-label="Close chat"
               >
-                <Icon name="arrowLeft" className="w-5 h-5" />
+                <Icon name="x" className="w-5 h-5" />
               </button>
             </div>
 
@@ -1306,7 +1160,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
 
       {/* 5. SLEEK RETRACTABLE TOOL DOCK ON BOTTOM-RIGHT CORNER */}
       <div
-        className="space-hud-scale absolute bottom-2.5 right-2.5 sm:bottom-4 sm:right-5 pointer-events-auto z-30 flex flex-col items-end"
+        className="spaces-tools"
         data-testid="spaceRetractableHub"
       >
         <AnimatePresence>
@@ -1396,26 +1250,6 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Sleek Glass Trigger Pill */}
-        <button
-          type="button"
-          onClick={() => setToolsDrawerOpen(prev => !prev)}
-          className={`px-2.5 py-1.5 rounded-full backdrop-blur-2xl border text-[11px] font-semibold shadow-2xl flex items-center gap-1.5 transition-all active:scale-95 ${
-            toolsDrawerOpen
-              ? 'bg-[var(--accent)]/25 text-white border-[var(--accent)]/60'
-              : 'bg-[#0e101c]/75 hover:bg-[#0e101c]/90 text-white/90 border-white/15 hover:border-white/30'
-          }`}
-          aria-expanded={toolsDrawerOpen}
-          aria-label="Toggle retractable tools hub"
-          data-testid="spaceRetractableToggle"
-        >
-          <Icon name="tools" className="w-3 h-3" />
-          <span>Tools</span>
-          <Icon
-            name={toolsDrawerOpen ? 'chevronDown' : 'chevronUp'}
-            className="w-3 h-3 opacity-70"
-          />
-        </button>
       </div>
     </div>
   );
