@@ -23,6 +23,7 @@ import {
   setStudyPlayerAudio,
   setStudyPlayerCaptions,
   shouldLoopJump,
+  adjacentPlaybackRate,
   snapRateToAvailable,
   stepPlaybackRate,
   stepZoomScale,
@@ -224,4 +225,12 @@ test('YouTube search helpers decode entities, format ISO8601 durations, sanitize
   const matches = filterStudyTubeItems(queued.state.items, 'all', 'calculus');
   assert.equal(matches.length, 1);
   assert.equal(matches[0].youtubeId, 'WUvTyaaNkzM');
+});
+
+test('speed shortcuts follow the actual rates offered by the embed', () => {
+  const rates = [2, 1, 1.5, 4, 5];
+  assert.equal(adjacentPlaybackRate(1.5, 1, rates), 2);
+  assert.equal(adjacentPlaybackRate(2, -1, rates), 1.5);
+  assert.equal(adjacentPlaybackRate(4, 1, rates), 4);
+  assert.equal(adjacentPlaybackRate(1, -1, []), 1);
 });

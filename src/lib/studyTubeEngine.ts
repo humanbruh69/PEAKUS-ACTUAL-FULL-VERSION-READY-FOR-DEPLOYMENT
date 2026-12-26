@@ -137,6 +137,13 @@ export function snapRateToAvailable(rate: number, availableRates?: number[]): nu
   return best;
 }
 
+export function adjacentPlaybackRate(rate: number, direction: -1 | 1, rates: number[]): number {
+  const options = rates.filter(value => value > 0 && value <= 4).sort((a, b) => a - b);
+  if (!options.length) return 1;
+  const index = options.indexOf(snapRateToAvailable(rate, options));
+  return options[index + direction] ?? options[index];
+}
+
 export function clampZoomScale(zoom: number): number {
   const safe = Number.isFinite(zoom) ? zoom : 1;
   const clamped = Math.max(1, Math.min(2.5, safe));

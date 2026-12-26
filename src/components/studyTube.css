@@ -107,3 +107,34 @@
   .st-item .st-thumb { width: 100%; }
   .st-item > button:last-child:not(.st-thumb) { grid-column: 2; justify-self: start; }
 }
+
+.st-transport {
+  width: 100%;
+  padding: 0 12px 8px;
+  background: #111219;
+  container-type: inline-size;
+}
+.st-transport [data-testid=studyTubeControlBar] { padding: 0; border: none; background: none; }
+.st-transport [data-testid=studyTubeControlBar] > div:first-child { gap: 4px; }
+.st-transport [data-testid=studyTubeControlBar] > div:first-child > div { gap: 3px; }
+.st-transport button:not([aria-pressed=true]):not(:hover):not([data-testid=studyTubePlayPauseBtn]) {
+  background: transparent;
+  border-color: transparent;
+}
+.st-transport [role=slider]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.st-wake { position: absolute; inset: auto 0 0; width: 100%; height: 32px; z-index: 31; }
+.st-wake::after { content: ''; display: block; margin: auto; width: 48px; height: 3px; border-radius: 3px; background: #ffffff70; }
+@container (max-width: 505px) {
+  .st-transport [data-testid=studyTubeControlBar] > div:first-child > div {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .st-transport input[type=range] { max-width: 18cqw; }
+}
+@container (max-width: 348px) {
+  .st-transport [data-testid=studyTubeControlBar] > div:first-child > div > button {
+    padding-inline: 4px;
+    min-width: 34px;
+    width: auto;
+  }
+}

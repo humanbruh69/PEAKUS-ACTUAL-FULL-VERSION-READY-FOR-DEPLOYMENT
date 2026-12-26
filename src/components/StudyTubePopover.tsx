@@ -29,7 +29,7 @@ import {
   setStudyPlayerCaptions,
   shouldLoopJump,
   snapRateToAvailable,
-  stepPlaybackRate,
+  adjacentPlaybackRate,
   stepZoomScale,
   togglePinStudyTubeItem,
   updateStudyTubeMetadata,
@@ -192,6 +192,8 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
   const [duration, setDuration] = useState<number>(0);
   const [scrubPreviewSec, setScrubPreviewSec] = useState<number | null>(null);
   const [hoverScrub, setHoverScrub] = useState<{ sec: number; pct: number } | null>(null);
+  const [buffered, setBuffered] = useState(0);
+  const [youtubeControls, setYoutubeControls] = useState(false);
   const [useFallbackIframe, setUseFallbackIframe] = useState<boolean>(false);
   const [availableRates, setAvailableRates] = useState<number[]>([...STUDY_SPEED_PRESETS]);
 
@@ -455,6 +457,7 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
 
     const targetId = activeVideo.youtubeId;
     setUseFallbackIframe(false);
+    setBuffered(0);
     setAvailableRates([1]);
     const resumeSeconds = Math.max(0, Math.floor(activeVideo.lastPosition || 0));
     fallbackBaseOffsetRef.current = resumeSeconds;
@@ -463,6 +466,7 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
     setIsPlaying(false);
 
     let canceled = false;
+    let readyTimeout: number | undefined;
 
     const initPlayer = async () => {
       const apiAvailable = await loadYouTubeIframeAPI();
@@ -481,15 +485,18 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
       playerHostRef.current.appendChild(mountSlot);
       playerReadyRef.current = false;
 
+      readyTimeout = window.setTimeout(() => {
+        if (!canceled && !playerReadyRef.current) setUseFallbackIframe(true);
+      }, 12000);
       playerRef.current = new window.YT.Player(mountSlot, {
         width: '100%',
         height: '100%',
         videoId: targetId,
         host: 'https://www.youtube-nocookie.com',
         playerVars: {
-          controls: 1,
-          disablekb: 1,
-          fs: 0,
+          controls: youtubeControls ? 1 : 0,
+          disablekb: youtubeControls ? 0 : 1,
+          fs: youtubeControls ? 1 : 0,
           iv_load_policy: 3,
           rel: 0,
           modestbranding: 1,
@@ -503,6 +510,7 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
         events: {
           onReady: (ev: any) => {
             if (canceled) return;
+            window.clearTimeout(readyTimeout);
             playerReadyRef.current = true;
             const p = ev.target;
             try {
@@ -549,8 +557,8 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
                 }
                 const rates = p?.getAvailablePlaybackRates?.();
                 if (Array.isArray(rates) && rates.length > 0) setAvailableRates(rates);
-                p?.setPlaybackRate?.(snapRateToAvailable(speedRef.current, rates));
-                applyCaptionsToPlayer(p, captionsRef.current, languageRef.current);
+                if (!youtubeControls) p?.setPlaybackRate?.(snapRateToAvailable(speedRef.current, rates));
+                if (!youtubeControls) applyCaptionsToPlayer(p, captionsRef.current, languageRef.current);
                 const dur = Number(p?.getDuration?.() || 0);
                 if (Number.isFinite(dur) && dur > 0) setDuration(Math.floor(dur));
                 const data = p?.getVideoData?.();
@@ -583,15 +591,18 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
       });
     };
 
-    initPlayer();
+    initPlayer().catch(() => {
+      if (!canceled) setUseFallbackIframe(true);
+    });
 
     return () => {
       canceled = true;
+      window.clearTimeout(readyTimeout);
       try { playerRef.current?.destroy?.(); } catch {}
       playerRef.current = null;
       playerReadyRef.current = false;
     };
-  }, [open, activeVideo?.youtubeId]);
+  }, [open, activeVideo?.youtubeId, youtubeControls]);
 
   // Poll playback timestamp (no scrubPreviewSec dep so dragging never resets the timer)
   useEffect(() => {
@@ -601,6 +612,8 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
       const p = playerRef.current;
       if (p && playerReadyRef.current) {
         try {
+          const loaded = p.getVideoLoadedFraction?.();
+          if (Number.isFinite(loaded)) setBuffered(Math.max(0, Math.min(1, loaded)));
           const dur = Number(p.getDuration?.() || 0);
           if (Number.isFinite(dur) && dur > 0) setDuration(Math.floor(dur));
         } catch {}
@@ -736,18 +749,19 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
   const handleToggleMute = useCallback(() => {
     triggerUiClick();
     const nextMuted = !mutedRef.current;
-    setState(prev => setStudyPlayerAudio(prev, { muted: nextMuted }));
+    const restored = volumeRef.current || 85;
+    setState(prev => setStudyPlayerAudio(prev, { muted: nextMuted, volume: nextMuted ? undefined : restored }));
     const p = playerRef.current;
     if (p && playerReadyRef.current) {
       try {
         if (nextMuted) p.mute?.();
         else {
           p.unMute?.();
-          p.setVolume?.(volumeRef.current || 85);
+          p.setVolume?.(restored);
         }
       } catch {}
     }
-    flashHud(nextMuted ? 'Muted' : `Vol ${volumeRef.current}%`);
+    flashHud(nextMuted ? 'Muted' : `Vol ${restored}%`);
   }, [triggerUiClick, flashHud]);
 
   const handleToggleCaptions = useCallback(() => {
@@ -769,10 +783,10 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
     const next = !isFullscreenRef.current;
     clearFsIdleTimer();
     fsHudHoverRef.current = false;
-    setFsControlsVisible(false);
+    setFsControlsVisible(next);
     if (next) {
       setIsFullscreen(true);
-      flashHud('Move mouse or touch for controls');
+      flashHud('Fullscreen');
       try {
         const req = shell?.requestFullscreen || (shell as any)?.webkitRequestFullscreen;
         if (typeof req === 'function') {
@@ -884,9 +898,9 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
 
   // Focused keyboard shortcuts (J / K / L / Space / M / C / F / B / [ ] / + - 0 / Arrows)
   useEffect(() => {
-    if (!open || !isFocused || history.length || useFallbackIframe) return;
+    if (!open || !activeVideo || !isFocused || history.length || useFallbackIframe || youtubeControls) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() || '';
       if (['input', 'textarea', 'select'].includes(tag) || target?.isContentEditable) {
@@ -928,10 +942,10 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
         handleToggleFullscreen();
       } else if (k === '[') {
         e.preventDefault();
-        applySpeed(stepPlaybackRate(speedRef.current, -0.25));
+        applySpeed(adjacentPlaybackRate(speedRef.current, -1, availableRates));
       } else if (k === ']') {
         e.preventDefault();
-        applySpeed(stepPlaybackRate(speedRef.current, 0.25));
+        applySpeed(adjacentPlaybackRate(speedRef.current, 1, availableRates));
       } else if (k === 'b' && e.shiftKey) {
         e.preventDefault();
         bookmarkInputRef.current?.focus();
@@ -957,6 +971,8 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
     isFocused,
     history.length,
     useFallbackIframe,
+    youtubeControls,
+    activeVideo?.youtubeId,
     zoom,
     handleTogglePlayPause,
     handleSeekBy,
@@ -965,6 +981,7 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
     handleToggleCaptions,
     handleToggleFullscreen,
     applySpeed,
+    availableRates,
     handleQuickBookmark,
     applyZoom,
     flashHud,
@@ -1236,9 +1253,10 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
             }}
           />
         )}
+        <div aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/25" style={{ width: buffered * 100 + '%' }} />
         {/* Played progress fill */}
         <div
-          className={`h-full bg-[var(--accent)] ${scrubPreviewSec !== null ? 'transition-none' : 'transition-[width] duration-75'}`}
+          className={`relative h-full bg-[var(--accent)] ${scrubPreviewSec !== null ? 'transition-none' : 'transition-[width] duration-75'}`}
           style={{ width: `${progressPct}%` }}
         />
       </div>
@@ -1471,14 +1489,14 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Playback speed presets">
               {availableRates.filter(s => s > 0 && s <= 4).map(s => {
-                const active = Math.abs(speed - s) < 0.01;
+                const active = Math.abs(snapRateToAvailable(speed, availableRates) - s) < 0.01;
                 return (
                   <button
                     key={s}
                     type="button"
                     aria-pressed={active}
                     data-testid={`studyTubeSpeed-${s}`}
-                    onClick={() => applySpeed(s)}
+                    onClick={() => { applySpeed(s); setSpeedMenuOpen(false); }}
                     className={`h-8 md:h-7 px-2.5 rounded-lg text-xs font-mono font-semibold tabular-nums transition-all whitespace-nowrap ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
@@ -1495,20 +1513,20 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
               <button
                 type="button"
                 data-testid="studyTubeSpeedSlower"
-                onClick={() => applySpeed(stepPlaybackRate(speed, -0.25))}
+                onClick={() => applySpeed(adjacentPlaybackRate(speed, -1, availableRates))}
                 aria-label="Decrease playback speed"
                 className="h-8 md:h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-xs font-mono text-white/85"
               >
-                -0.25
+                Slower
               </button>
               <button
                 type="button"
                 data-testid="studyTubeSpeedFaster"
-                onClick={() => applySpeed(stepPlaybackRate(speed, 0.25))}
+                onClick={() => applySpeed(adjacentPlaybackRate(speed, 1, availableRates))}
                 aria-label="Increase playback speed"
                 className="h-8 md:h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-xs font-mono text-white/85"
               >
-                +0.25
+                Faster
               </button>
             </div>
           </div>
@@ -1656,7 +1674,7 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
             ? `fixed inset-0 z-[9999] w-screen h-screen bg-black select-none overflow-hidden ${
                 fsControlsVisible ? '' : 'cursor-none'
               }`
-            : 'w-full rounded-xl overflow-hidden bg-black shrink-0 relative border border-white/12 shadow-[0_10px_26px_rgba(0,0,0,0.45)] group select-none flex items-center justify-center'
+            : 'w-full rounded-xl overflow-hidden bg-black shrink-0 relative border border-white/12 shadow-[0_10px_26px_rgba(0,0,0,0.45)] group select-none flex flex-col items-center justify-center'
         }
       >
         {/* Fullscreen Top-Right Action Pill Bar (Auto-Hides on Idle, Appears on Mouse Move / Touch) */}
@@ -1812,6 +1830,10 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
           </div>
         </div>
 
+        {isFullscreen && !fsControlsVisible && (
+          <button type="button" className="st-wake" onPointerEnter={wakeFsControls}
+            onClick={wakeFsControls} onFocus={wakeFsControls} aria-label="Show playback controls" />
+        )}
         {/* Fullscreen Bottom Scrub + Transport HUD (Auto-Hides on Idle, Appears on Mouse Move / Touch) */}
         {isFullscreen && (
           <div
@@ -1824,6 +1846,7 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
               scheduleFsHide();
             }}
             onPointerDown={() => wakeFsControls()}
+            onFocus={wakeFsControls}
             className={`absolute bottom-0 inset-x-0 z-30 px-4 pb-3 pt-6 bg-gradient-to-t from-black/92 via-black/75 to-transparent flex flex-col gap-2 transition-all duration-200 ${
               fsControlsVisible
                 ? 'opacity-100 translate-y-0 pointer-events-auto'
@@ -1857,13 +1880,18 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
             {renderControlBar(true)}
           </div>
         )}
+        {!isFullscreen && activeVideo && !useFallbackIframe && !youtubeControls && (
+          <div className="st-transport" data-testid="studyTubeScrubber">
+            {renderScrubTrack()}
+            {renderControlBar(false)}
+          </div>
+        )}
       </div>
 
       {/* Normal Mode Scrub Timeline + Metadata + Transport Bar */}
       {!isFullscreen && (
         <>
-          <div className="flex flex-col gap-1.5 px-0.5 shrink-0" data-testid="studyTubeScrubber">
-            {!useFallbackIframe && renderScrubTrack()}
+          <div className="flex flex-col gap-1.5 px-0.5 shrink-0">
 
             {/* Metadata + Tabular Time Readout */}
             <div className="flex items-center justify-between gap-3 min-w-0">
@@ -1907,8 +1935,19 @@ const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => 
             </div>
           </div>
 
-          {useFallbackIframe ? <p className="st-language">Use YouTube’s player controls for speed and captions.</p> : renderControlBar(false)}
-          {!useFallbackIframe && captionsEnabled && (
+          {useFallbackIframe && <p className="st-language">Use YouTube’s controls for playback and captions.</p>}
+          {activeVideo && !useFallbackIframe && (youtubeControls || captionsEnabled) && (
+            <div className="st-language">
+              <button type="button" className="underline" onClick={() => {
+                const position = getLivePlayerTime();
+                setState(prev => updateStudyTubePosition(prev, activeVideo.youtubeId, position));
+                autoPlay.current = isPlayingRef.current;
+                applyZoom(1);
+                setYoutubeControls(prev => !prev);
+              }}>{youtubeControls ? 'Use StudyTube controls' : 'Use YouTube controls'}</button>
+            </div>
+          )}
+          {!youtubeControls && !useFallbackIframe && captionsEnabled && (
             <label className="st-language">Preferred captions
               <select value={captionLanguage} onChange={e => {
                 setCaptionLanguage(e.target.value);
