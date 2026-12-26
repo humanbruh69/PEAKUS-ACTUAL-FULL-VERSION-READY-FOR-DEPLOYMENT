@@ -36,7 +36,7 @@ export interface YouTubeSearchResult {
   publishedAt?: string;
 }
 
-export const STUDY_SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const STUDY_SPEED_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4] as const;
 export const STUDY_ZOOM_PRESETS = [1, 1.25, 1.5, 2, 2.5] as const;
 
 export const CURATED_STUDY_VIDEOS: StudyTubeItem[] = [
@@ -114,7 +114,7 @@ export interface StudyTubeState {
 
 export function clampPlaybackRate(rate: number): number {
   const safe = Number.isFinite(rate) ? rate : 1;
-  const clamped = Math.max(0.25, Math.min(2, safe));
+  const clamped = Math.max(0.25, Math.min(4, safe));
   return Math.round(clamped * 20) / 20;
 }
 
@@ -320,7 +320,7 @@ export function upsertStudyTubeVideo(
   }
 
   const newItem: StudyTubeItem = {
-    id: `custom-${now}`,
+    id: `custom-${now}-${ytId}`,
     youtubeId: ytId,
     title: meta?.title?.trim() || `Study Video (${ytId})`,
     channel: meta?.channel?.trim() || 'YouTube',

@@ -107,7 +107,7 @@ test('togglePin, removeStudyTubeItem, and updateStudyTubePosition maintain valid
 
 test('playback rate clamping, stepping, snapping, and per-video persistence work cleanly', () => {
   assert.equal(clampPlaybackRate(0.1), 0.25);
-  assert.equal(clampPlaybackRate(4.2), 2);
+  assert.equal(clampPlaybackRate(4.2), 4);
   assert.equal(stepPlaybackRate(1.1, 0.1), 1.2);
   assert.equal(snapRateToAvailable(1.3, [0.5, 1, 1.25, 1.5, 2]), 1.25);
 

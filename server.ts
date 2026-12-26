@@ -1,3 +1,4 @@
+import { studyTubeApi } from './scripts/studyTubeApi.ts';
 import { getSpaceStatus } from './scripts/spaceStatus.ts';
 import express, { type Request, type Response } from 'express';
 import http from 'http';
@@ -122,6 +123,8 @@ function getServerYouTubeApiKey(): string {
 }
 
 // Server-side YouTube Data API v3 search proxy (keeps key off client & caches queries)
+app.get('/api/studytube', studyTubeApi);
+
 app.get('/api/spaces/status', async (_req, res) => {
   try {
     const snapshot = await getSpaceStatus();

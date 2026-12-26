@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { BrowserPanel, VideoInfo } from './StudyBrowser';
+import { NativeLesson, FilePicker } from './NativeLesson';
+import { studyLink, type StudyRequest, type StudyRow } from '../lib/studyBrowse';
+import './studyTube.css';
 import { Icon } from './Icons';
 import { useDopamine } from './DopamineProvider';
 import {
@@ -12,7 +16,6 @@ import {
   clampZoomScale,
   computeScrubSecondsFromPointer,
   createDefaultBookmarkLabel,
-  extractYouTubeId,
   filterStudyTubeItems,
   formatBookmarkNoteLine,
   formatStudyTime,
@@ -20,7 +23,6 @@ import {
   normalizeAbLoop,
   removeStudyBookmark,
   removeStudyTubeItem,
-  sanitizeYouTubeSearchResults,
   saveStudyTubeState,
   setStudyItemPlaybackRate,
   setStudyPlayerAudio,
@@ -37,7 +39,6 @@ import {
   type StudyBookmark,
   type StudyTubeState,
   type StudyTubeTab,
-  type YouTubeSearchResult,
 } from '../lib/studyTubeEngine';
 
 interface StudyTubePopoverProps {
@@ -144,7 +145,7 @@ async function fetchYouTubeOembed(youtubeId: string): Promise<{ title: string | 
   }
 }
 
-function applyCaptionsToPlayer(player: any, enabled: boolean): void {
+function applyCaptionsToPlayer(player: any, enabled: boolean, language = 'en'): void {
   if (!player) return;
   try {
     if (enabled) {
@@ -153,8 +154,8 @@ function applyCaptionsToPlayer(player: any, enabled: boolean): void {
       const tracks = player.getOption?.('captions', 'tracklist');
       const preferred =
         Array.isArray(tracks) && tracks.length > 0
-          ? tracks.find((t: any) => String(t?.languageCode || '').startsWith('en')) || tracks[0]
-          : { languageCode: 'en' };
+          ? tracks.find((t: any) => String(t?.languageCode || '').startsWith(language)) || tracks[0]
+          : { languageCode: language };
       player.setOption?.('captions', 'track', preferred);
     } else {
       player.setOption?.('captions', 'track', {});
@@ -164,7 +165,16 @@ function applyCaptionsToPlayer(player: any, enabled: boolean): void {
   } catch {}
 }
 
-export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
+export function StudyTubePopover(props: StudyTubePopoverProps) {
+  const [file, setFile] = useState<File | null>(null);
+  if (!props.open) return null;
+  return file ? <NativeLesson key={file.name + file.lastModified + file.size}
+    file={file} replace={setFile} close={() => setFile(null)} note={props.onAppendToNotes} />
+    : <YouTubeLesson {...props} onFile={setFile} />;
+}
+
+const YouTubeLesson: React.FC<StudyTubePopoverProps & { onFile: (file: File) => void }> = ({
+  onFile,
   open,
   isFocused = true,
   language: _lang,
@@ -197,21 +207,27 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
   const [abLoop, setAbLoop] = useState<AbLoopRange>({ aSeconds: null, bSeconds: null, active: false });
   const [bookmarkNote, setBookmarkNote] = useState<string>('');
   const [hudFeedback, setHudFeedback] = useState<{ id: number; text: string } | null>(null);
-  const [searchResults, setSearchResults] = useState<YouTubeSearchResult[] | null>(null);
-  const [searchConfigured, setSearchConfigured] = useState<boolean | null>(null);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [isSearching, setIsSearching] = useState<boolean>(false);
-  const [lastSearchedQuery, setLastSearchedQuery] = useState<string>('');
+  const [history, setHistory] = useState<Array<StudyRequest & { label: string }>>([]);
+  const [deck, setDeck] = useState<'Queue' | 'Marks' | 'About' | 'Comments'>('Queue');
+  const [sort, setSort] = useState('relevance');
+  const autoPlay = useRef(false);
+  const playNext = useRef<string[]>([]);
+  const [remaining, setRemaining] = useState(0);
+  const resetSequence = () => {
+    playNext.current = [];
+    setRemaining(0);
+  };
+  const [captionLanguage, setCaptionLanguage] = useState('en');
+  const languageRef = useRef('en');
+  languageRef.current = captionLanguage;
 
   const playerShellRef = useRef<HTMLDivElement>(null);
   const playerHostRef = useRef<HTMLDivElement>(null);
   const stageBoxRef = useRef<HTMLDivElement>(null);
   const scrubTrackRef = useRef<HTMLDivElement>(null);
   const bookmarkInputRef = useRef<HTMLInputElement>(null);
-  const searchAbortRef = useRef<AbortController | null>(null);
   const playerRef = useRef<any>(null);
   const playerReadyRef = useRef<boolean>(false);
-  const activeYtIdRef = useRef<string>('');
   const scrubbingRef = useRef<boolean>(false);
   const fsIdleTimerRef = useRef<number | null>(null);
   const fsHudHoverRef = useRef<boolean>(false);
@@ -433,11 +449,13 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
     return Math.max(0, Math.floor(fallbackBaseOffsetRef.current + elapsed * speedRef.current));
   }, []);
 
-  // Initialize / swap YouTube IFrame API player with controls: 0 & disablekb: 1 & pointer isolation
+  // Each video owns its iframe and event subscriptions.
   useEffect(() => {
     if (!open || !activeVideo?.youtubeId) return;
 
     const targetId = activeVideo.youtubeId;
+    setUseFallbackIframe(false);
+    setAvailableRates([1]);
     const resumeSeconds = Math.max(0, Math.floor(activeVideo.lastPosition || 0));
     fallbackBaseOffsetRef.current = resumeSeconds;
     fallbackStartedAtRef.current = Date.now();
@@ -448,7 +466,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
 
     const initPlayer = async () => {
       const apiAvailable = await loadYouTubeIframeAPI();
-      if (canceled || !playerHostRef.current) return;
+      if (canceled) return;
 
       if (!apiAvailable || !window.YT || typeof window.YT.Player !== 'function') {
         setUseFallbackIframe(true);
@@ -457,28 +475,10 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
 
       setUseFallbackIframe(false);
 
-      if (playerRef.current && playerReadyRef.current && typeof playerRef.current.loadVideoById === 'function') {
-        if (activeYtIdRef.current !== targetId) {
-          activeYtIdRef.current = targetId;
-          try {
-            playerRef.current.cueVideoById({
-              videoId: targetId,
-              startSeconds: resumeSeconds,
-            });
-            playerRef.current.setPlaybackRate?.(speedRef.current);
-            playerRef.current.setVolume?.(volumeRef.current);
-            if (mutedRef.current) playerRef.current.mute?.();
-            else playerRef.current.unMute?.();
-            applyCaptionsToPlayer(playerRef.current, captionsRef.current);
-          } catch {}
-        }
-        return;
-      }
-
+      if (!playerHostRef.current) return;
       const mountSlot = document.createElement('div');
       playerHostRef.current.innerHTML = '';
       playerHostRef.current.appendChild(mountSlot);
-      activeYtIdRef.current = targetId;
       playerReadyRef.current = false;
 
       playerRef.current = new window.YT.Player(mountSlot, {
@@ -487,7 +487,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
         videoId: targetId,
         host: 'https://www.youtube-nocookie.com',
         playerVars: {
-          controls: 0,
+          controls: 1,
           disablekb: 1,
           fs: 0,
           iv_load_policy: 3,
@@ -496,7 +496,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
           playsinline: 1,
           enablejsapi: 1,
           cc_load_policy: captionsRef.current ? 1 : 0,
-          cc_lang_pref: 'en',
+          cc_lang_pref: languageRef.current,
           start: resumeSeconds,
           origin: window.location.origin,
         },
@@ -506,11 +506,6 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
             playerReadyRef.current = true;
             const p = ev.target;
             try {
-              const iframeEl = p.getIframe?.() as HTMLIFrameElement | undefined;
-              if (iframeEl) {
-                iframeEl.style.pointerEvents = 'none';
-                iframeEl.tabIndex = -1;
-              }
               const rates = p.getAvailablePlaybackRates?.();
               if (Array.isArray(rates) && rates.length > 0) {
                 setAvailableRates(rates);
@@ -519,7 +514,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
               p.setVolume?.(volumeRef.current);
               if (mutedRef.current) p.mute?.();
               else p.unMute?.();
-              applyCaptionsToPlayer(p, captionsRef.current);
+              applyCaptionsToPlayer(p, captionsRef.current, languageRef.current);
 
               const dur = Number(p.getDuration?.() || 0);
               if (Number.isFinite(dur) && dur > 0) setDuration(Math.floor(dur));
@@ -528,10 +523,16 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
               if (data?.title) {
                 setState(prev => updateStudyTubePosition(prev, targetId, resumeSeconds, data.title));
               }
-              if (isPlayingRef.current && typeof p.playVideo === 'function') {
+              if ((autoPlay.current || isPlayingRef.current) && typeof p.playVideo === 'function') {
+                autoPlay.current = false;
                 p.playVideo();
               }
             } catch {}
+          },
+          onPlaybackRateChange: (ev: any) => {
+            if (!canceled && Number.isFinite(ev.data)) {
+              setState(prev => setStudyItemPlaybackRate(prev, targetId, ev.data));
+            }
           },
           onStateChange: (ev: any) => {
             if (canceled) return;
@@ -549,7 +550,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
                 const rates = p?.getAvailablePlaybackRates?.();
                 if (Array.isArray(rates) && rates.length > 0) setAvailableRates(rates);
                 p?.setPlaybackRate?.(snapRateToAvailable(speedRef.current, rates));
-                applyCaptionsToPlayer(p, captionsRef.current);
+                applyCaptionsToPlayer(p, captionsRef.current, languageRef.current);
                 const dur = Number(p?.getDuration?.() || 0);
                 if (Number.isFinite(dur) && dur > 0) setDuration(Math.floor(dur));
                 const data = p?.getVideoData?.();
@@ -558,6 +559,11 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
                     updateStudyTubePosition(prev, targetId, Number(p?.getCurrentTime?.() || 0), data.title)
                   );
                 }
+              } else if (st === 0 && playNext.current.length && !abLoopRef.current.active) {
+                const nextId = playNext.current.shift()!;
+                setRemaining(playNext.current.length);
+                autoPlay.current = true;
+                setState(prev => ({ ...updateStudyTubePosition(prev, targetId, 0), currentId: nextId }));
               } else if (st === 2 || st === 0 || st === -1) {
                 setIsPlaying(false);
                 if (!lockActive) {
@@ -569,7 +575,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
           onError: () => {
             if (!canceled) {
               playerReadyRef.current = false;
-              playerRef.current = null;
+              setIsPlaying(false);
               setUseFallbackIframe(true);
             }
           },
@@ -581,19 +587,11 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
 
     return () => {
       canceled = true;
-    };
-  }, [open, activeVideo?.youtubeId]);
-
-  // Cleanup YT player on unmount
-  useEffect(() => {
-    return () => {
-      try {
-        playerRef.current?.destroy?.();
-      } catch {}
+      try { playerRef.current?.destroy?.(); } catch {}
       playerRef.current = null;
       playerReadyRef.current = false;
     };
-  }, []);
+  }, [open, activeVideo?.youtubeId]);
 
   // Poll playback timestamp (no scrubPreviewSec dep so dragging never resets the timer)
   useEffect(() => {
@@ -757,9 +755,9 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
     const next = !captionsRef.current;
     setState(prev => setStudyPlayerCaptions(prev, next));
     if (playerRef.current && playerReadyRef.current) {
-      applyCaptionsToPlayer(playerRef.current, next);
+      applyCaptionsToPlayer(playerRef.current, next, languageRef.current);
     }
-    flashHud(next ? 'Captions On' : 'Captions Off');
+    flashHud(next ? 'Captions requested' : 'Captions Off');
   }, [triggerUiClick, flashHud]);
 
   const isFullscreenRef = useRef<boolean>(isFullscreen);
@@ -886,7 +884,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
 
   // Focused keyboard shortcuts (J / K / L / Space / M / C / F / B / [ ] / + - 0 / Arrows)
   useEffect(() => {
-    if (!open || !isFocused) return;
+    if (!open || !isFocused || history.length || useFallbackIframe) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -957,6 +955,8 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
   }, [
     open,
     isFocused,
+    history.length,
+    useFallbackIframe,
     zoom,
     handleTogglePlayPause,
     handleSeekBy,
@@ -1104,6 +1104,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
 
   const handleSelectVideo = useCallback(
     (youtubeId: string) => {
+      resetSequence();
       triggerUiClick();
       const liveSec = getLivePlayerTime();
       setState(prev => {
@@ -1115,124 +1116,60 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
   );
 
   useEffect(() => {
-    return () => {
-      searchAbortRef.current?.abort();
+    if (!history.length || !isFocused) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setHistory([]);
     };
-  }, []);
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [history.length, isFocused]);
 
-  const detectedInputYtId = useMemo(() => extractYouTubeId(urlInput), [urlInput]);
-
-  const handleClearSearchResults = useCallback(() => {
-    searchAbortRef.current?.abort();
-    setIsSearching(false);
-    setSearchResults(null);
-    setSearchError(null);
-    setLastSearchedQuery('');
-  }, []);
-
-  const handlePlaySearchResult = useCallback(
-    (item: YouTubeSearchResult) => {
-      triggerUiClick();
-      const liveSec = getLivePlayerTime();
-      setState(prev => {
-        const saved = prev.currentId ? updateStudyTubePosition(prev, prev.currentId, liveSec) : prev;
-        const res = upsertStudyTubeVideo(saved, item.youtubeId, Date.now(), {
-          title: item.title,
-          channel: item.channel,
-          duration: item.duration,
-        });
-        return res.state;
-      });
+  const link = studyLink(urlInput);
+  const detectedInputYtId = link?.kind === 'video' ? link.id : null;
+  const enqueue = (items: StudyRow[], play = false) => {
+    const time = getLivePlayerTime();
+    const now = Date.now();
+    if (play) {
+      playNext.current = items.slice(1).map(row => row.id);
+      setRemaining(playNext.current.length);
+      if (activeVideo?.youtubeId === items[0].id) playerRef.current?.playVideo?.();
+      else autoPlay.current = true;
+    }
+    setState(prev => {
+      let next = play && prev.currentId ? updateStudyTubePosition(prev, prev.currentId, time) : prev;
+      for (const [index, item] of [...items].reverse().entries()) {
+        next = upsertStudyTubeVideo(next, item.id, now + index, {
+          title: item.title, channel: item.channel, duration: item.duration, keepCurrent: !play,
+        }).state;
+      }
+      if (items.length > 1) {
+        const rank = new Map(items.map((item, index) => [item.id, index]));
+        next.items = [...next.items].sort((a,b) =>
+          (rank.get(a.youtubeId) ?? items.length) - (rank.get(b.youtubeId) ?? items.length));
+      }
+      return next;
+    });
+    if (play) {
       setUrlInput('');
-      handleClearSearchResults();
-      onToast(`Playing "${item.title}"`);
-    },
-    [triggerUiClick, getLivePlayerTime, handleClearSearchResults, onToast]
-  );
+      setHistory([]);
+      setDeck('Queue');
+      setActiveTab('all');
+    } else onToast('Added to queue');
+  };
 
-  const handleQueueSearchResult = useCallback(
-    (item: YouTubeSearchResult) => {
-      triggerUiClick();
-      let wasExisting = false;
-      setState(prev => {
-        const res = upsertStudyTubeVideo(prev, item.youtubeId, Date.now(), {
-          title: item.title,
-          channel: item.channel,
-          duration: item.duration,
-          keepCurrent: true,
-        });
-        wasExisting = res.reused;
-        return res.state;
-      });
-      onToast(wasExisting ? 'Already in your StudyTube queue' : 'Added to StudyTube queue');
-    },
-    [triggerUiClick, onToast]
-  );
-
-  const handleAddSubmit = async (e: React.FormEvent) => {
+  const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = urlInput.trim();
-    if (!raw) {
-      onToast('Search YouTube or paste a link / 11-character video ID.', 'err');
-      return;
-    }
-
-    const ytId = extractYouTubeId(raw);
-    if (ytId) {
-      triggerUiClick();
-      const result = upsertStudyTubeVideo(state, raw);
-      if (!result.added) return;
-
-      setState(result.state);
-      setUrlInput('');
-      handleClearSearchResults();
-      onToast(result.reused ? 'Resumed video from your StudyTube queue' : 'Added video to StudyTube');
-
-      void fetchYouTubeOembed(ytId).then(meta => {
-        if (meta.title || meta.channel) {
-          setState(prev => updateStudyTubeMetadata(prev, ytId, meta));
-        }
+    if (!raw) return;
+    if (detectedInputYtId) {
+      enqueue([{ kind: 'video', id: detectedInputYtId, title: '', channel: '' }], true);
+      void fetchYouTubeOembed(detectedInputYtId).then(meta => {
+        if (meta.title || meta.channel) setState(prev => updateStudyTubeMetadata(prev, detectedInputYtId, meta));
       });
-      return;
-    }
-
-    triggerUiClick();
-    searchAbortRef.current?.abort();
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
-    setIsSearching(true);
-    setSearchError(null);
-    setLastSearchedQuery(raw);
-
-    try {
-      const res = await fetch(
-        `/api/youtube/search?scope=study&maxResults=8&q=${encodeURIComponent(raw)}`,
-        { signal: controller.signal }
-      );
-      const data = (await res.json().catch(() => ({}))) as {
-        configured?: boolean;
-        results?: unknown;
-        error?: string;
-      };
-      if (controller.signal.aborted) return;
-
-      const configured = data.configured !== false;
-      setSearchConfigured(configured);
-      if (!res.ok) {
-        setSearchError(typeof data.error === 'string' ? data.error : 'YouTube search failed.');
-        setSearchResults([]);
-        return;
-      }
-
-      setSearchResults(sanitizeYouTubeSearchResults(data.results));
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      setSearchError('Could not reach YouTube search right now. Try pasting a video link instead.');
-      setSearchResults([]);
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsSearching(false);
-      }
+    } else {
+      setHistory([link ? { ...link, label: raw } : { kind: 'video', q: raw, label: raw }]);
     }
   };
 
@@ -1245,10 +1182,11 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
   const handleDeleteItem = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     triggerUiClick();
+    resetSequence();
     setState(prev => removeStudyTubeItem(prev, id));
   };
 
-  const filteredItems = filterStudyTubeItems(state.items, activeTab, urlInput);
+  const filteredItems = filterStudyTubeItems(state.items, activeTab, '');
   const shownTime = scrubPreviewSec !== null ? scrubPreviewSec : currentTime;
   const progressPct = Math.min(100, Math.max(0, (shownTime / effectiveDuration) * 100));
 
@@ -1430,7 +1368,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
                 : 'bg-white/[0.06] border-white/10 text-white/85 hover:bg-white/[0.14]'
             }`}
           >
-            {speed}x
+            {snapRateToAvailable(speed, availableRates)}x
           </button>
 
           <button
@@ -1532,7 +1470,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
         >
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Playback speed presets">
-              {STUDY_SPEED_PRESETS.map(s => {
+              {availableRates.filter(s => s > 0 && s <= 4).map(s => {
                 const active = Math.abs(speed - s) < 0.01;
                 return (
                   <button
@@ -1663,7 +1601,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
           </span>
           <input
             type="text"
-            placeholder="Search YouTube lectures or paste a link / ID..."
+            placeholder="Search videos, channels, playlists or paste a link"
             aria-label="Search YouTube or paste link or video ID"
             value={urlInput}
             onChange={e => setUrlInput(e.target.value)}
@@ -1673,14 +1611,12 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
             className="w-full h-9 pl-8 pr-8 rounded-xl bg-white/[0.05] border border-white/12 text-xs sm:text-[13px] text-white placeholder:text-white/40 focus:outline-none focus:border-[var(--accent-border)] focus:bg-white/[0.08] transition-colors"
             data-testid="studyTubeUrlInput"
           />
-          {(urlInput || searchResults !== null || searchError !== null) && (
+          {(urlInput || history.length > 0) && (
             <button
               type="button"
               onClick={() => {
                 setUrlInput('');
-                if (searchResults !== null || searchError !== null || isSearching) {
-                  handleClearSearchResults();
-                }
+                setHistory([]);
               }}
               aria-label="Clear search or YouTube link"
               className="absolute right-2 w-5 h-5 rounded-md flex items-center justify-center text-white/45 hover:text-white hover:bg-white/10 transition-colors [&>svg]:w-3 [&>svg]:h-3"
@@ -1691,16 +1627,18 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
         </div>
         <button
           type="submit"
-          disabled={isSearching && !detectedInputYtId}
+          disabled={!urlInput.trim()}
           data-testid="studyTubeAddBtn"
           aria-label={detectedInputYtId ? 'Add YouTube link' : 'Search YouTube'}
           className="shrink-0 inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-semibold hover:brightness-110 active:scale-95 disabled:opacity-60 transition-all shadow-sm whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5"
         >
           <Icon name={detectedInputYtId ? 'plus' : 'search'} />
-          <span>{detectedInputYtId ? 'Add' : isSearching ? 'Searching...' : 'Search'}</span>
+          <span>{detectedInputYtId ? 'Play' : link ? 'Open' : 'Search'}</span>
         </button>
+        <FilePicker onFile={onFile} />
       </form>
-
+      <div className="st-workspace">
+      <div className="st-watch">
       {/* Player Shell: Embedded 16:9 Window Stage OR Edge-to-Edge Fullscreen Theater */}
       <div
         ref={playerShellRef}
@@ -1788,7 +1726,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
                   {useFallbackIframe ? (
                     <iframe
                       key={activeVideo.youtubeId}
-                      src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeId}?controls=0&disablekb=1&fs=0&iv_load_policy=3&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&cc_load_policy=${captionsEnabled ? 1 : 0}&cc_lang_pref=en`}
+                      src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeId}?controls=1&fs=1&iv_load_policy=3&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&cc_load_policy=${captionsEnabled ? 1 : 0}&cc_lang_pref=${captionLanguage}`}
                       title={activeVideo.title}
                       className="w-full h-full border-0 block"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -1798,13 +1736,12 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
                     <div
                       ref={playerHostRef}
                       data-testid="studyTubeYtHost"
-                      className="w-full h-full pointer-events-none select-none [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0 [&>iframe]:block [&>iframe]:pointer-events-none"
+                      className="w-full h-full select-none [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0 [&>iframe]:block"
                     />
                   )}
                 </div>
 
-                {/* Isolated Interactive Stage Overlay: blocks YT hover chrome + supports tap Play/Pause, double-tap seek, & drag-to-pan */}
-                {!useFallbackIframe && (
+                {!useFallbackIframe && zoom > 1 && (
                   <div
                     role="application"
                     aria-label="StudyTube video stage: click to play or pause, drag when zoomed to pan"
@@ -1926,7 +1863,7 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
       {!isFullscreen && (
         <>
           <div className="flex flex-col gap-1.5 px-0.5 shrink-0" data-testid="studyTubeScrubber">
-            {renderScrubTrack()}
+            {!useFallbackIframe && renderScrubTrack()}
 
             {/* Metadata + Tabular Time Readout */}
             <div className="flex items-center justify-between gap-3 min-w-0">
@@ -1970,142 +1907,44 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
             </div>
           </div>
 
-          {renderControlBar(false)}
+          {useFallbackIframe ? <p className="st-language">Use YouTube’s player controls for speed and captions.</p> : renderControlBar(false)}
+          {!useFallbackIframe && captionsEnabled && (
+            <label className="st-language">Preferred captions
+              <select value={captionLanguage} onChange={e => {
+                setCaptionLanguage(e.target.value);
+                applyCaptionsToPlayer(playerRef.current, true, e.target.value);
+              }}>
+                {Object.entries({ en: 'English', hi: 'Hindi', ta: 'Tamil', es: 'Spanish', fr: 'French', de: 'German',
+                  ja: 'Japanese', ko: 'Korean', pt: 'Portuguese', ar: 'Arabic' }).map(([code,name]) =>
+                  <option key={code} value={code}>{name}</option>)}
+              </select>
+              <span>Tracks vary by video. Check YouTube settings for all languages.</span>
+            </label>
+          )}
         </>
       )}
 
-      {/* YouTube Search Results Drawer Overlay (below Search Bar; keeps player mounted underneath) */}
-      {!isFullscreen && (isSearching || searchResults !== null || searchError !== null) && (
-        <section
-          aria-label="YouTube Search Results"
-          data-testid="studyTubeSearchResults"
-          className="absolute left-3 right-3 md:left-3.5 md:right-3.5 top-[58px] bottom-3 z-40 flex flex-col gap-2.5 p-3 rounded-xl bg-[#0e101c]/95 backdrop-blur-xl border border-white/15 shadow-[0_20px_48px_rgba(0,0,0,0.72)] overflow-hidden"
-        >
-          <div className="flex items-center justify-between gap-2 shrink-0 pb-2 border-b border-white/10">
-            <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-white [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[var(--accent)]">
-              <Icon name="search" />
-              <span className="truncate">
-                {lastSearchedQuery ? `YouTube results for “${lastSearchedQuery}”` : 'YouTube Search'}
-              </span>
-              {searchResults && searchConfigured !== false && (
-                <span className="text-white/55 font-mono tabular-nums font-normal shrink-0">
-                  ({searchResults.length})
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              data-testid="studyTubeSearchCloseBtn"
-              onClick={handleClearSearchResults}
-              aria-label="Close YouTube search results"
-              className="h-7 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white/85 hover:text-white transition-colors shrink-0"
-            >
-              Close
-            </button>
-          </div>
-
-          {isSearching ? (
-            <div className="flex-1 flex items-center justify-center text-xs text-white/70">
-              Searching YouTube...
-            </div>
-          ) : searchConfigured === false ? (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3 py-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs">
-              <div className="min-w-0">
-                <p className="font-semibold text-white/95">In-app YouTube search needs a server key</p>
-                <p className="text-[11px] text-white/65 mt-1 leading-relaxed">
-                  Add <code className="text-white/90 font-mono">YOUTUBE_API_KEY</code> in Secrets to enable live search, or paste any YouTube URL/ID above.
-                </p>
-              </div>
-              {lastSearchedQuery && (
-                <a
-                  href={`https://www.youtube.com/results?search_query=${encodeURIComponent(lastSearchedQuery)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0 inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-semibold hover:brightness-110 transition-all [&>svg]:w-3 [&>svg]:h-3"
-                >
-                  <span>Search on YouTube</span>
-                  <Icon name="external" />
-                </a>
-              )}
-            </div>
-          ) : searchError ? (
-            <div className="px-3 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/25 text-xs text-rose-100">
-              {searchError}
-            </div>
-          ) : searchResults && searchResults.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center text-center text-xs text-white/60 px-4">
-              No videos matched “{lastSearchedQuery}”. Try another topic or paste a YouTube link directly.
-            </div>
-          ) : (
-            <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto custom-scrollbar pr-0.5">
-              {(searchResults || []).map(res => {
-                const inQueue = state.items.some(i => i.youtubeId === res.youtubeId);
-                return (
-                  <div
-                    key={res.youtubeId}
-                    data-testid={`studyTubeSearchResult-${res.youtubeId}`}
-                    className="flex flex-col sm:flex-row sm:items-center gap-2 p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors min-w-0 shrink-0"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handlePlaySearchResult(res)}
-                      className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
-                    >
-                      <div className="relative w-24 aspect-video rounded-lg overflow-hidden bg-black/70 shrink-0 border border-white/10">
-                        <img
-                          src={res.thumbnailUrl}
-                          alt={res.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          onError={e => {
-                            e.currentTarget.style.display = 'none';
-                          }}
-                          className="w-full h-full object-cover block"
-                        />
-                        {res.duration && (
-                          <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/85 text-[9.5px] font-semibold text-white tabular-nums leading-none">
-                            {res.duration}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h4 className="text-xs font-semibold text-white line-clamp-2 leading-snug">{res.title}</h4>
-                        <p className="text-[11px] text-white/55 truncate mt-0.5">{res.channel}</p>
-                      </div>
-                    </button>
-                    <div className="flex items-center justify-end gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handlePlaySearchResult(res)}
-                        aria-label={`Play ${res.title}`}
-                        className="h-7 px-2.5 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-semibold hover:brightness-110 transition-all inline-flex items-center gap-1 [&>svg]:w-3 [&>svg]:h-3"
-                      >
-                        <Icon name="play" />
-                        <span>Play</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleQueueSearchResult(res)}
-                        aria-label={inQueue ? `${res.title} already in queue` : `Queue ${res.title}`}
-                        className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
-                          inQueue
-                            ? 'bg-white/12 border-white/25 text-white/80'
-                            : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/12 text-white/85'
-                        }`}
-                      >
-                        {inQueue ? 'Queued' : '+ Queue'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Scrollable Lower Study Deck: Lecture Bookmarks + Playlist Queue */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-2.5 pr-0.5">
+      </div>
+      <div className="st-deck">
+        <div className="st-tabs">
+          {(['Queue', 'Marks', 'About', 'Comments'] as const).map(name => (
+            <button key={name} aria-pressed={deck === name} onClick={() => setDeck(name)}>{name}</button>
+          ))}
+        </div>
+        <div className="st-list">
+          {remaining > 0 && <button className="st-file" onClick={resetSequence}>
+            {remaining} up next · Stop autoplay
+          </button>}
+          {deck === 'Comments' && <div className="st-options">
+            <button aria-pressed={sort === 'relevance'} onClick={() => setSort('relevance')}>Top comments</button>
+            <button aria-pressed={sort === 'time'} onClick={() => setSort('time')}>Newest</button>
+          </div>}
+          {(deck === 'About' || deck === 'Comments') && activeVideo &&
+            <VideoInfo key={deck + activeVideo.youtubeId + sort}
+              view={{ kind: deck === 'About' ? 'about' : 'comments', label: deck, id: activeVideo.youtubeId, sort }}
+              seek={time => seekToAbsolute(time, true)}
+              openChannel={row => setHistory([{ kind: 'uploads', id: row.channelId, label: row.channel }])} />}
+          {deck === 'Marks' && <>
         {/* Lecture Timestamp Bookmarks */}
         <section
           aria-label="Lecture Timestamp Bookmarks"
@@ -2205,6 +2044,8 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
           )}
         </section>
 
+          </>}
+          {deck === 'Queue' && <>
         {/* Category Filter Tabs */}
         <div
           className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"
@@ -2325,7 +2166,12 @@ export const StudyTubePopover: React.FC<StudyTubePopoverProps> = ({
             })
           )}
         </div>
+          </>}
+        </div>
       </div>
+      </div>
+      <BrowserPanel history={history} setHistory={setHistory} queue={state.items}
+        enqueue={enqueue} play={item => enqueue([item], true)} />
     </div>
   );
 };
