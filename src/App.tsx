@@ -1530,6 +1530,7 @@ export const App: React.FC = () => {
   // Launch Notification on App Open
   useEffect(() => {
     const timer = setTimeout(() => {
+      if (settingsRef.current.mode === 'spaces') return;
       addToast(
         '🚀 PEAKUS v1.0 is live — Wanted Bounties, Season Levels, Study Rooms & Spaces are ready! ✨'
       );

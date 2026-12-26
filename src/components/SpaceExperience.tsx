@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  ArrowLeft, ArrowRight, AudioLines, Building2, ChevronDown, CloudRain, Coffee,
+  ArrowLeft, ArrowRight, AudioLines, Building2, ChevronLeft, ChevronRight, ChevronUp,
+  Calculator, ChartNoAxesColumn, CloudSun, FileText, ListChecks, ListTodo, Maximize,
+  Minimize, Moon, Music, NotebookPen, Palette, Pause, RotateCcw, Settings2, SkipForward,
+  Terminal, TvMinimalPlay, CloudRain, Coffee,
   Compass, Grid2X2, Headphones, Heart, LayoutGrid, MessageCircle,
   PanelsTopLeft, Play, Search, Trees, UsersRound, Volume2, VolumeX, X,
 } from 'lucide-react';
@@ -78,6 +81,11 @@ interface SpaceExperienceProps {
   onFinishInfiniteTimer?: () => void;
   onSkipTimer: () => void;
   onSetPhase: (p: TimerPhase) => void;
+  zenMode: boolean;
+  onToggleZen: () => void;
+  onDismissPopover?: () => void;
+  onOpenStats?: () => void;
+  onOpenPeakusCli?: () => void;
   onOpenTasks: () => void;
   onOpenSounds: () => void;
   onOpenNotes: () => void;
@@ -118,6 +126,15 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   onResetTimer,
   onFinishInfiniteTimer,
   onSetPhase,
+  onSkipTimer,
+  onOpenMusic,
+  onOpenTodo,
+  onOpenThemes,
+  onDismissPopover,
+  onOpenStats,
+  onOpenPeakusCli,
+  zenMode,
+  onToggleZen,
   onOpenTasks,
   onOpenSounds,
   onOpenNotes,
@@ -152,13 +169,9 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   // Drawer states
   const [spacesDrawerOpen, setSpacesDrawerOpen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
-  const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false);
-
-
-  // Timer card collapse & pace state
-  const [timerCollapsed, setTimerCollapsed] = useState(false);
-  const [timerPace, setTimerPace] = useState<'personal' | 'synced'>('personal');
-  const [showPaceMenu, setShowPaceMenu] = useState(false);
+  const [panel, setPanel] = useState<'timer' | 'tools' | null>(null);
+  const [folded, setFolded] = useState(false);
+  const controlsRef = useRef<HTMLDivElement>(null);
 
   // Spaces catalog state
   const [catalogTab, setCatalogTab] = useState<'videos' | 'favorites'>('videos');
@@ -201,22 +214,14 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   const showFinishInfiniteBtn =
     isInfinite && (timerState.status !== 'idle' || infiniteElapsedMs > 0) && Boolean(onFinishInfiniteTimer);
 
-  // Enforce Room Synced pace whenever inside an Infinite room / Infinite mode
-  useEffect(() => {
-    if (inRoom && (isInfinite || activeRoom?.timerMode === 'synced')) {
-      setTimerPace('synced');
-    }
-  }, [inRoom, isInfinite, activeRoom?.timerMode]);
-
   // Close room drawers if user leaves room
   useEffect(() => {
-    if (!inRoom) {
+    if (!inRoom || zenMode) {
       setSpacesDrawerOpen(false);
       setChatDrawerOpen(false);
-      setToolsDrawerOpen(false);
-      setShowPaceMenu(false);
+      setPanel(null);
     }
-  }, [inRoom]);
+  }, [inRoom, zenMode]);
 
   // Subscribe to room chat when room is active
   useEffect(() => {
@@ -394,20 +399,32 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
     };
   }, [activeRoomSpace, settings.modes.spaces?.bg]);
 
-  const totalCycles = 4;
-  const currentCycle = Math.min(totalCycles, Math.max(0, timerState.cycle));
-
   useEffect(() => {
-    const closePanel = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setSpacesDrawerOpen(false);
-      setChatDrawerOpen(false);
-      setToolsDrawerOpen(false);
-      setShowPaceMenu(false);
+    if (!inRoom || zenMode) return;
+    const outside = (event: PointerEvent) => {
+      if (!controlsRef.current?.contains(event.target as Node)) setPanel(null);
     };
-    window.addEventListener('keydown', closePanel);
-    return () => window.removeEventListener('keydown', closePanel);
-  }, []);
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'Escape' && (panel || spacesDrawerOpen || chatDrawerOpen)) {
+        event.stopPropagation();
+        setPanel(null);
+        setSpacesDrawerOpen(false);
+        setChatDrawerOpen(false);
+      }
+      if (event.key !== '<' && event.key !== '>') return;
+      if ((event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return;
+      setPanel(null);
+      if (event.key === '<') onDismissPopover?.();
+      setFolded(event.key === '<');
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', shortcut);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', shortcut);
+    };
+  }, [inRoom, zenMode, panel, spacesDrawerOpen, chatDrawerOpen, onDismissPopover]);
 
   // Confirm a lobby choice before changing playback for everyone in the room.
   useEffect(() => {
@@ -415,7 +432,8 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   }, [inRoom, pendingScene]);
 
   const openCatalog = () => {
-    setToolsDrawerOpen(false);
+    onDismissPopover?.();
+    setPanel(null);
     setChatDrawerOpen(false);
     setSpacesDrawerOpen(true);
   };
@@ -544,285 +562,129 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
     );
   }
 
+  const running = timerState.status === 'running';
+  const roomName = activeRoom?.name?.trim() || 'Study room';
+  const roomLabel = roomName + ' · ' + currentRoomCode + ' · ' + (roomMembers.length || 1) + ' studying';
+  const muteLabel = spaceAudioBlockedBy ? 'Manage audio' : spaceMuted ? 'Unmute' : 'Mute';
+  const tools = [
+    { label: 'Tasks', glyph: ListChecks, action: onOpenTasks },
+    { label: 'To-do', glyph: ListTodo, action: onOpenTodo },
+    { label: 'Notes', glyph: NotebookPen, action: onOpenNotes },
+    { label: 'Calculator', glyph: Calculator, action: onOpenCalculator },
+    { label: 'PDF Studio', glyph: FileText, action: onOpenPdfStudio },
+    { label: 'StudyTube', glyph: TvMinimalPlay, action: onOpenStudyTube },
+    { label: 'Peakus CLI', glyph: Terminal, action: onOpenPeakusCli },
+    { label: 'Statistics', glyph: ChartNoAxesColumn, action: onOpenStats },
+    { label: 'Sounds', glyph: AudioLines, action: onOpenSounds },
+    { label: 'Music', glyph: Music, action: onOpenMusic },
+    { label: 'Weather', glyph: CloudSun, action: onOpenWeather },
+    { label: 'Themes', glyph: Palette, action: onOpenThemes },
+    { label: 'Settings', glyph: Settings2, action: onOpenSettings },
+    { label: isFs ? 'Exit full screen' : 'Full screen', glyph: isFs ? Minimize : Maximize, action: onToggleFs },
+    { label: 'Zen mode', glyph: Moon, action: onToggleZen },
+  ];
+
   return (
     <div className="spaces-ui spaces-session">
-      <button className="spaces-room sp-glass" onClick={onOpenRooms} data-testid="spaceRoomsBtn" aria-label={`Manage study room ${currentRoomCode}`}>
-        <UsersRound />
-        <span><strong>{activeRoom?.name || 'Study room'}</strong>
-          <small>{currentRoomCode} · {roomMembers.length || 1} studying</small>
-        </span>
-        <ChevronDown />
-      </button>
-      <aside
-        aria-label="Study Space Timer"
-        className="absolute top-2.5 right-2.5 sm:top-4 sm:right-5 pointer-events-auto z-30 max-w-[calc(100vw-20px)]"
-      >
-        <motion.div
-          layout={!animDisabled}
-          initial={animDisabled ? false : { opacity: 0, y: -12, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={animDisabled ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 28 }}
-          className="sp-glass sp-timer-card"
-          data-testid="spaceTimerCard"
-        >
-          {/* Top Header: Single Pace Selector + Cycle Dots + Collapse */}
-          <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-white/10">
-            <div className="relative">
-              <button
-                type="button"
-                className="flex items-center gap-1 px-2.5 min-h-[28px] rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-semibold text-[11px] leading-[1.3] tracking-normal"
-                onClick={() => setShowPaceMenu(prev => !prev)}
-                aria-expanded={showPaceMenu}
-                aria-label={`Timer pace: ${timerPace}`}
-                data-testid="spacePaceDropdown"
-              >
-                <span>{timerPace === 'synced' ? 'Synced' : 'Personal'}</span>
-                <Icon name="chevronDown" className="w-3 h-3 text-white/60" />
+      {!zenMode && (
+        <div className="space-controls" ref={controlsRef}>
+          <nav className="space-strip" aria-label="Study Space Navigation">
+            <button className="space-fold" onClick={() => {
+              setPanel(null);
+              if (!folded) onDismissPopover?.();
+              setFolded(!folded);
+            }} aria-expanded={!folded} aria-label={folded ? 'Show controls' : 'Hide controls'}
+              title={folded ? 'Show controls (>)' : 'Hide controls (<)'}>
+              {folded ? <ChevronRight /> : <ChevronLeft />}
+            </button>
+            {!folded && <>
+              <button className="space-clock" data-testid="spaceTimerCard"
+                aria-expanded={panel === 'timer'} aria-label={'Timer controls, ' + spaceTimerDisplay}
+                title="Timer controls" onClick={() => { onDismissPopover?.(); setPanel(panel === 'timer' ? null : 'timer'); }}>
+                <span data-testid="spaceTimerReadout">{spaceTimerDisplay}</span>
+                <ChevronUp />
               </button>
-
-              <AnimatePresence>
-                {showPaceMenu && (
-                  <motion.div
-                    initial={animDisabled ? false : { opacity: 0, y: 4, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={animDisabled ? undefined : { opacity: 0, y: 4, scale: 0.95 }}
-                    transition={{ duration: animDisabled ? 0 : 0.14 }}
-                    className="sp-glass absolute left-0 mt-1.5 w-48 rounded-xl p-1 z-40 flex flex-col gap-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isInfinite}
-                      className={`w-full text-left px-2.5 py-2 rounded-lg flex flex-col gap-0.5 transition-colors ${
-                        isInfinite
-                          ? 'opacity-40 cursor-not-allowed text-white/50'
-                          : timerPace === 'personal'
-                          ? 'bg-[var(--accent-soft)] text-white font-semibold'
-                          : 'text-white/75 hover:bg-white/10 hover:text-white'
-                      }`}
-                      onClick={() => {
-                        if (isInfinite) return;
-                        setTimerPace('personal');
-                        setShowPaceMenu(false);
-                        onToast('Switched to Personal Pace.');
-                      }}
-                    >
-                      <span className="font-semibold text-[11px] leading-[1.3] tracking-normal">Personal Pace</span>
-                      <span className="text-[10px] leading-[1.3] tracking-normal text-white/55">
-                        {isInfinite ? 'Disabled in Infinite Mode' : 'Run your own intervals'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`w-full text-left px-2.5 py-2 rounded-lg flex flex-col gap-0.5 transition-colors ${
-                        timerPace === 'synced'
-                          ? 'bg-[var(--accent-soft)] text-white font-semibold'
-                          : 'text-white/75 hover:bg-white/10 hover:text-white'
-                      }`}
-                      onClick={() => {
-                        setTimerPace('synced');
-                        setShowPaceMenu(false);
-                        onToast('Timer synced with Room Host.');
-                      }}
-                    >
-                      <span className="font-semibold text-[11px] leading-[1.3] tracking-normal">Room Synced</span>
-                      <span className="text-[10px] leading-[1.3] tracking-normal text-white/55">Follow room host clock</span>
-                    </button>
-                  </motion.div>
+              <button className="space-play" data-testid="spaceTimerToggleBtn"
+                disabled={isRoomSyncedFollower} onClick={onToggleTimer}
+                aria-label={running ? 'Pause timer' : 'Start timer'}
+                title={isRoomSyncedFollower ? 'Host controls timer' : running ? 'Pause timer' : 'Start timer'}>
+                {running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+              </button>
+              <i aria-hidden="true" />
+              <button onClick={openCatalog} data-testid="spaceCatalogBtn" aria-label="Spaces Catalog"
+                title={'Spaces · ' + currentActiveSpace.title}><Compass /></button>
+              <button onClick={() => { onDismissPopover?.(); setPanel(null); setChatDrawerOpen(true); }}
+                data-testid="spaceChatBtn" title="Room chat" aria-label="Room chat"><MessageCircle /></button>
+              <button onClick={spaceAudioBlockedBy ? openCatalog : onToggleSpaceMuted}
+                aria-label={muteLabel} title={getSpaceAudioBlockMessage(spaceAudioBlockedBy) || muteLabel}>
+                {spaceMuted || spaceAudioBlockedBy || !spaceVolume ? <VolumeX /> : <Volume2 />}
+              </button>
+              <button onClick={() => { onDismissPopover?.(); setPanel(panel === 'tools' ? null : 'tools'); }}
+                aria-expanded={panel === 'tools'} aria-label="Tools" title="Tools"
+                data-testid="spaceRetractableToggle"><LayoutGrid /></button>
+              <i aria-hidden="true" />
+              <button onClick={() => { setPanel(null); onOpenRooms?.(); }} title={roomLabel}
+                aria-label={'Manage ' + roomLabel} data-testid="spaceRoomsBtn">
+                <span className="space-avatar">{Array.from(roomName)[0].toUpperCase()}</span>
+              </button>
+            </>}
+          </nav>
+          {panel === 'timer' && (
+            <section className="space-menu space-time-menu" aria-label="Timer controls">
+              <header>
+                <button title="Manage room timer" onClick={() => { setPanel(null); onOpenRooms?.(); }}>
+                  {activeRoom?.timerMode === 'synced' ? (isHost ? 'Synced · Host' : 'Host controls timer') : 'Personal timer'}
+                </button>
+                <button aria-label="Close timer controls" onClick={() => setPanel(null)}><X /></button>
+              </header>
+              {!isInfinite && (
+                <div className="space-phases">
+                  {phaseOptions.map(opt => (
+                    <button key={opt.key} disabled={isRoomSyncedFollower} onClick={() => onSetPhase(opt.key)}
+                      aria-pressed={timerState.phase === opt.key}>{opt.label}</button>
+                  ))}
+                </div>
+              )}
+              <footer>
+                <button disabled={isRoomSyncedFollower} onClick={onResetTimer}><RotateCcw />Reset</button>
+                {isInfinite ? showFinishInfiniteBtn && (
+                  <button disabled={isRoomSyncedFollower} onClick={onFinishInfiniteTimer}
+                    data-testid="spaceFinishInfiniteBtn">Finish</button>
+                ) : (
+                  <button disabled={isRoomSyncedFollower} onClick={onSkipTimer}><SkipForward />Skip</button>
                 )}
-              </AnimatePresence>
-            </div>
-
-            {isInfinite ? (
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold leading-[1.3] tracking-normal text-white/75">
-                <span className="sp-timer-footer-dot" aria-hidden="true" />
-                <span>Host</span>
-              </span>
-            ) : (
-              <div
-                className="flex items-center gap-1 px-1.5 py-0.5 bg-white/5 rounded-full"
-                title={`Cycle progress: ${currentCycle}/${totalCycles} focus sessions`}
-                aria-label={`Cycle progress: ${currentCycle} of ${totalCycles}`}
-              >
-                {Array.from({ length: totalCycles }).map((_, i) => (
-                  <span
-                    key={i}
-                    className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${
-                      i < currentCycle
-                        ? 'bg-[var(--accent)] shadow-[0_0_6px_var(--accent-glow)]'
-                        : 'bg-white/20'
-                    }`}
-                  />
+                <button title="Settings" aria-label="Settings" onClick={() => { setPanel(null); onOpenSettings(); }}>
+                  <Settings2 />
+                </button>
+              </footer>
+            </section>
+          )}
+          {panel === 'tools' && (
+            <section className="space-menu" data-testid="spaceRetractableHub" aria-label="Tools">
+              <header>Tools<button aria-label="Close tools" onClick={() => setPanel(null)}><X /></button></header>
+              <div className="space-launcher">
+                {tools.map(({ label, glyph: Glyph, action }) => action && (
+                  <button key={label} onClick={() => { setPanel(null); action(); }}>
+                    <Glyph />{label}
+                  </button>
                 ))}
               </div>
-            )}
-
-            <button
-              type="button"
-              className="w-7 h-7 rounded-lg grid place-items-center text-white/55 hover:text-white hover:bg-white/10 transition-colors"
-              onClick={() => setTimerCollapsed(prev => !prev)}
-              aria-label={timerCollapsed ? 'Expand timer' : 'Minimize timer'}
-              title={timerCollapsed ? 'Expand timer' : 'Minimize timer'}
-            >
-              <Icon name={timerCollapsed ? 'plus' : 'minus'} className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {timerCollapsed ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-lg font-bold tabular-nums leading-[1.15] tracking-normal" style={clockFontStyle}>
-                {spaceTimerDisplay}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={isRoomSyncedFollower}
-                  className="sp-timer-primary-btn disabled:opacity-40"
-                  onClick={onToggleTimer}
-                >
-                  {timerState.status === 'running' ? 'Pause' : 'Start'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isRoomSyncedFollower}
-                  className="sp-timer-icon-btn disabled:opacity-40"
-                  onClick={onResetTimer}
-                  title="Reset (R)"
-                  aria-label="Reset Timer"
-                >
-                  <Icon name="reset" className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-
-              <div
-                className="sp-timer-time text-center py-1"
-                style={clockFontStyle}
-                data-testid="spaceTimerReadout"
-              >
-                {spaceTimerDisplay}
-              </div>
-
-              {!isInfinite && !effectiveNow && timerState.durationMs > 0 && (
-                <progress className="spaces-progress" aria-label="Session progress"
-                  max={timerState.durationMs} value={Math.max(0, timerState.durationMs - timerState.remainingMs)} />
-              )}
-              {/* Action Buttons: Pause (accent), Finish (subtle outline), Reset (icon) */}
-              <div className="flex items-center justify-center gap-1.5 mt-1.5">
-                <button
-                  type="button"
-                  disabled={isRoomSyncedFollower}
-                  className="sp-timer-primary-btn flex-1 disabled:opacity-40"
-                  onClick={onToggleTimer}
-                  data-testid="spaceTimerToggleBtn"
-                >
-                  {timerState.status === 'running' ? 'Pause' : 'Start'}
-                </button>
-
-                {showFinishInfiniteBtn && onFinishInfiniteTimer && (
-                  <button
-                    type="button"
-                    disabled={isRoomSyncedFollower}
-                    className="sp-timer-outline-btn disabled:opacity-40"
-                    onClick={onFinishInfiniteTimer}
-                    data-testid="spaceFinishInfiniteBtn"
-                  >
-                    Finish
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={isRoomSyncedFollower}
-                  className="sp-timer-icon-btn disabled:opacity-40"
-                  onClick={onResetTimer}
-                  title="Reset Timer (R)"
-                  aria-label="Reset Timer"
-                >
-                  <Icon name="reset" className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Phase Selectors (non-infinite) + Settings */}
-              <div className="flex items-center justify-between gap-1 pt-2 mt-2 border-t border-white/10">
-                <div className="flex items-center gap-0.5 min-w-0">
-                  {!isInfinite ? (
-                    phaseOptions.map(opt => {
-                      const isActive = timerState.phase === opt.key;
-                      const shortText =
-                        opt.key === 'short' ? 'Short' : opt.key === 'long' ? 'Long' : opt.label;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          title={opt.label}
-                          className={`relative px-1.5 py-1 text-[10.5px] leading-[1.3] tracking-normal whitespace-nowrap transition-colors ${
-                            isActive ? 'text-white font-semibold' : 'text-white/55 hover:text-white/85'
-                          }`}
-                          onClick={() => onSetPhase(opt.key)}
-                        >
-                          {shortText}
-                          {isActive && (
-                            <motion.div
-                              layoutId="spaceActivePhaseIndicator"
-                              className="absolute bottom-0 left-1 right-1 h-0.5 bg-[var(--accent)] rounded-full"
-                              transition={animDisabled ? { duration: 0 } : undefined}
-                            />
-                          )}
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-medium leading-[1.3] tracking-normal text-white/60 px-1 truncate">
-                      {isRoomSyncedFollower ? 'Host controls timer' : ''}
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="w-7 h-7 rounded-lg grid place-items-center text-white/55 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-                  onClick={onOpenSettings}
-                  title="Timer & App Settings (,)"
-                  aria-label="Settings"
-                >
-                  <Icon name="gear" className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </>
+              <footer>
+                {(['home', 'focus', 'ambient'] as const).map(mode => (
+                  <button key={mode} onClick={() => { setPanel(null); onSwitchMode?.(mode); }}>{mode}</button>
+                ))}
+              </footer>
+            </section>
           )}
-        </motion.div>
-      </aside>
-
-      <nav className="spaces-dock sp-glass" aria-label="Study Space Navigation">
-        <button onClick={openCatalog} aria-expanded={spacesDrawerOpen} aria-label="Spaces Catalog" data-testid="spaceCatalogBtn">
-          <Compass /><span>Spaces</span>
-        </button>
-        <button aria-label="Study Room Chat" data-testid="spaceChatBtn" aria-expanded={chatDrawerOpen}
-          onClick={() => { setToolsDrawerOpen(false); setChatDrawerOpen(true); }}>
-          <MessageCircle /><span>Chat</span>
-        </button>
-        <button onClick={openCatalog} className="spaces-track">
-          <AudioLines /><span><small>Now playing</small><strong>{currentActiveSpace.title}</strong></span>
-        </button>
-        <button onClick={spaceAudioBlockedBy ? openCatalog : onToggleSpaceMuted}
-          title={getSpaceAudioBlockMessage(spaceAudioBlockedBy) || undefined}>
-          {spaceMuted || spaceAudioBlockedBy || !spaceVolume ? <VolumeX /> : <Volume2 />}
-          <span>{spaceAudioBlockedBy ? 'Audio' : spaceMuted ? 'Unmute' : 'Mute'}</span>
-        </button>
-        <button onClick={() => setToolsDrawerOpen(prev => !prev)} aria-expanded={toolsDrawerOpen}
-          data-testid="spaceRetractableToggle">
-          <LayoutGrid /><span>Tools</span>
-        </button>
-      </nav>
+        </div>
+      )}
 
       {/* Dim Scrim behind slide-out drawers */}
       <AnimatePresence>
         {(spacesDrawerOpen || chatDrawerOpen) && (
           <motion.div
             key="space-drawer-scrim"
-            className="sp-scrim"
+            className={chatDrawerOpen ? 'sp-scrim space-chat-backdrop' : 'sp-scrim'}
             initial={animDisabled ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={animDisabled ? undefined : { opacity: 0 }}
@@ -1042,7 +904,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
             animate={{ x: 0, opacity: 1 }}
             exit={animDisabled ? undefined : { x: -420, opacity: 0 }}
             transition={animDisabled ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 30 }}
-            className="sp-glass sp-drawer"
+            className="sp-glass sp-drawer space-chat"
             data-testid="spaceChatDrawer"
           >
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-white/10">
@@ -1160,100 +1022,6 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* 5. SLEEK RETRACTABLE TOOL DOCK ON BOTTOM-RIGHT CORNER */}
-      <div
-        className="spaces-tools"
-        data-testid="spaceRetractableHub"
-      >
-        <AnimatePresence>
-          {toolsDrawerOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 440, damping: 30 }}
-              className="mb-2 bg-[#0e101c]/88 backdrop-blur-2xl border border-white/15 rounded-2xl p-2 shadow-2xl text-white w-[244px] max-w-[calc(100vw-20px)] flex flex-col gap-1.5"
-            >
-              <div className="flex items-center justify-between px-1 pb-1 border-b border-white/10">
-                <span className="text-[10.5px] font-semibold tracking-wide text-white/70">
-                  Quick Tools
-                </span>
-                <button
-                  type="button"
-                  className="p-0.5 rounded-md text-white/45 hover:text-white hover:bg-white/10 transition-colors"
-                  onClick={() => setToolsDrawerOpen(false)}
-                  aria-label="Close tools menu"
-                >
-                  <Icon name="x" className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-4 gap-1">
-                {[
-                  { icon: 'cloud' as const, label: 'Sounds', action: onOpenSounds, tip: 'Ambient Sounds (M)' },
-                  { icon: 'youtube' as const, label: 'StudyTube', action: () => onOpenStudyTube?.(), tip: 'StudyTube (Y)' },
-                  { icon: 'fileText' as const, label: 'PDF', action: () => onOpenPdfStudio?.(), tip: 'PDF Studio (P)' },
-                  { icon: 'tasks' as const, label: 'Tasks', action: onOpenTasks, tip: 'Tasks (T)' },
-                  { icon: 'pencil' as const, label: 'Notes', action: onOpenNotes, tip: 'Notes (N)' },
-                  { icon: 'calculator' as const, label: 'Calc', action: () => onOpenCalculator?.(), tip: 'Calculator (C)' },
-                  { icon: 'sunCloud' as const, label: 'Weather', action: () => onOpenWeather?.(), tip: 'Weather (W)' },
-                  { icon: 'gear' as const, label: 'Settings', action: onOpenSettings, tip: 'Settings (,)' },
-                  {
-                    icon: (isFs ? 'compress' : 'expand') as 'compress' | 'expand',
-                    label: isFs ? 'Exit FS' : 'Full',
-                    action: () => onToggleFs?.(),
-                    tip: 'Fullscreen (F)',
-                  },
-                ].map(item => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    title={item.tip}
-                    onClick={() => {
-                      item.action();
-                      setToolsDrawerOpen(false);
-                    }}
-                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.11] border border-white/[0.06] hover:border-white/20 active:scale-95 transition-all text-white/80 hover:text-white"
-                  >
-                    <Icon name={item.icon} className="w-3.5 h-3.5" />
-                    <span className="text-[9.5px] font-medium whitespace-nowrap">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Single-row segmented mode bar */}
-              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-white/[0.05] border border-white/[0.08]">
-                {(
-                  [
-                    { id: 'home', label: 'Home' },
-                    { id: 'focus', label: 'Focus' },
-                    { id: 'ambient', label: 'Ambient' },
-                    { id: 'spaces', label: 'Spaces' },
-                  ] as const
-                ).map(m => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap transition-all ${
-                      settings.mode === m.id
-                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
-                        : 'text-white/65 hover:text-white hover:bg-white/10'
-                    }`}
-                    onClick={() => {
-                      onSwitchMode?.(m.id);
-                      setToolsDrawerOpen(false);
-                    }}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-      </div>
     </div>
   );
 };
