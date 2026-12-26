@@ -1,3 +1,5 @@
+import { gifInput } from '../lib/chatGif';
+import { ChatMessage, GifPicker } from './ChatGif';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -1048,7 +1050,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
                               : 'bg-white/10 text-white border border-white/10'
                           }`}
                         >
-                          {msg.text}
+                          <ChatMessage text={msg.text} />
                         </div>
                       </div>
                     </div>
@@ -1073,11 +1075,11 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
             </div>
 
             <form onSubmit={handleSendMessage} className="p-3 border-t border-white/10 flex gap-2">
+              <GifPicker value={chatDraft} change={setChatDraft} disabled={sendingMsg} />
               <input
                 type="text"
                 placeholder="Type a message..."
-                value={chatDraft}
-                onChange={e => setChatDraft(e.target.value)}
+                {...gifInput(chatDraft, setChatDraft)}
                 className="flex-1 min-w-0 bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-white/40 focus:outline-none focus:border-[var(--accent)]"
               />
               <button

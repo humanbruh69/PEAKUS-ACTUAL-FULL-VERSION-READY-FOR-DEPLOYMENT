@@ -1,3 +1,5 @@
+import { gifInput } from '../lib/chatGif';
+import { ChatMessage, GifPicker } from './ChatGif';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Icon } from './Icons';
 import {
@@ -2199,7 +2201,7 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                               : 'bg-white/10 text-white rounded-tl-none'
                           }`}
                         >
-                          {msg.text}
+                          <ChatMessage text={msg.text} />
                         </div>
                       </div>
                     );
@@ -2235,16 +2237,15 @@ export const StudyRoomPanel: React.FC<StudyRoomPanelProps> = ({
                 onSubmit={handleSendMessage}
                 className="p-3 border-t border-white/10 bg-[#171821] flex items-center gap-2"
               >
+                <GifPicker value={chatInput} change={setChatInput} disabled={isMutedInRoom} />
                 <input
                   type="text"
-                  maxLength={300}
                   disabled={isMutedInRoom}
-                  value={chatInput}
-                  onChange={e => setChatInput(e.target.value)}
+                  {...gifInput(chatInput, setChatInput)}
                   placeholder={
                     isMutedInRoom ? 'Chat muted by host' : 'Type an encouraging study message...'
                   }
-                  className="flex-1 px-3.5 py-2.5 bg-white/5 border border-white/15 rounded-xl text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[var(--accent)] transition-colors disabled:opacity-50"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 bg-white/5 border border-white/15 rounded-xl text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[var(--accent)] transition-colors disabled:opacity-50"
                 />
                 <button
                   type="submit"

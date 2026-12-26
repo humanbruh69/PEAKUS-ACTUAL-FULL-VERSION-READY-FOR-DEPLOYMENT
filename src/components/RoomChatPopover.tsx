@@ -1,3 +1,5 @@
+import { gifInput } from '../lib/chatGif';
+import { ChatMessage, GifPicker } from './ChatGif';
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icons';
 import { useDopamine } from './DopamineProvider';
@@ -264,7 +266,7 @@ export const RoomChatPopover: React.FC<RoomChatPopoverProps> = ({
                     isReaction ? 'is-reaction' : isYou ? 'is-you' : 'is-peer'
                   }`}
                 >
-                  {msg.text}
+                  <ChatMessage text={msg.text} />
                 </div>
               </div>
             );
@@ -298,12 +300,11 @@ export const RoomChatPopover: React.FC<RoomChatPopoverProps> = ({
 
       {/* Composer */}
       <form onSubmit={handleSend} className="room-chat-composer">
+        <GifPicker value={chatInput} change={setChatInput} disabled={isMutedInRoom || sending} />
         <input
           type="text"
-          maxLength={300}
           disabled={isMutedInRoom}
-          value={chatInput}
-          onChange={e => setChatInput(e.target.value)}
+          {...gifInput(chatInput, setChatInput)}
           onKeyDown={e => {
             if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
               triggerKeystroke();
