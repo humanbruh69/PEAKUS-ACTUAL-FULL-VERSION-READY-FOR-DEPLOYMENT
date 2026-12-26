@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft, ArrowRight, AudioLines, Building2, ChevronDown, CloudRain, Coffee,
-  Compass, Grid2X2, Headphones, Heart, LayoutGrid, MessageCircle, MountainSnow,
+  Compass, Grid2X2, Headphones, Heart, LayoutGrid, MessageCircle,
   PanelsTopLeft, Play, Search, Trees, UsersRound, Volume2, VolumeX, X,
 } from 'lucide-react';
 import './spaces.css';
@@ -19,6 +19,7 @@ import {
   formatCountUpClock,
 } from '../lib/infiniteEngine';
 import {
+  CURATED_ROOM_SPACES,
   SPACE_CATEGORIES,
   SPACES_CUSTOM_EVENT,
   SPACES_FAVORITES_EVENT,
@@ -298,7 +299,8 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
   );
 
   const filteredSpaces = useMemo(() => {
-    return filterRoomSpaces(allSpacesPool, {
+    const curatedOnly = catalogTab === 'videos' && catalogCategory !== 'all';
+    return filterRoomSpaces(curatedOnly ? CURATED_ROOM_SPACES : allSpacesPool, {
       category: catalogCategory,
       query: detectedYouTubeId ? '' : catalogQuery,
       favoritesOnly: catalogTab === 'favorites',
@@ -489,6 +491,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
                   }}
                     aria-label={inRoom ? 'Play ' + title : 'Join a room to use ' + title}>
                     <span className="spaces-art" data-category={category}>
+                      <span className="spaces-placeholder">{React.createElement(categoryIcons[category])}</span>
                       <img loading="lazy" alt="" src={getSpaceThumbnailUrl(youtubeId)}
                         onError={e => { e.currentTarget.hidden = true; }} />
                       <span className="spaces-action">{inRoom ? <Play /> : <UsersRound />}</span>
@@ -525,7 +528,7 @@ export const SpaceExperience: React.FC<SpaceExperienceProps> = ({
             </nav>
           </header>
           <section className="spaces-hero">
-            <div><MountainSnow /> PEAKUS</div>
+            <div><AudioLines /> PEAKUS</div>
             <h1>Study Spaces</h1>
             <p>Join a room to share a scene, chat and focus together.</p>
             <button data-testid="spaceGateOpenRoomsBtn" onClick={() => {

@@ -1,5 +1,5 @@
 import { extractYouTubeId } from './youtube';
-import { getSavedLinks } from './savedLinks';
+import { getSavedLinks, INITIAL_SAVED_LINKS } from './savedLinks';
 
 export type SpaceCategory = 'all' | 'nature' | 'cafe' | 'window' | 'lofi' | 'city' | 'ocean';
 
@@ -40,76 +40,184 @@ export const SPACE_CATEGORIES: { id: SpaceCategory; label: string; emoji: string
 
 export const CURATED_ROOM_SPACES: SpacePreset[] = [
   {
-    youtubeId: '1fueZCTYkpA',
-    title: 'Morning Coffee ☕️',
-    author: 'Lofi Girl',
-    category: 'cafe',
-  },
-  {
-    youtubeId: 'Dx5qFachd3A',
-    title: 'Jazz Cafe Piano Ambience',
-    author: 'Cafe Music BGM',
-    category: 'cafe',
-  },
-  {
-    youtubeId: 'eKFTSSKCzWA',
-    title: 'Forest Stream & Waterfall',
-    author: 'Johnnie Lawson',
+    youtubeId: 'ukKYJWl7KAw',
+    title: 'Forest stream',
+    author: 'Echo Basket',
     category: 'nature',
   },
   {
-    youtubeId: 'mPZkdNFkNps',
-    title: 'Rain Sound On Window',
-    author: 'Relaxing Ambience',
+    youtubeId: '8mDNtMx287o',
+    title: 'Busy city café',
+    author: 'Drift Room',
+    category: 'cafe',
+  },
+  {
+    youtubeId: 'yNiJRMWGjW8',
+    title: 'Vintage train cabin',
+    author: 'Relaxing Drops',
     category: 'window',
   },
   {
-    youtubeId: 'n61ULEU7CO0',
-    title: 'Lofi Beats to Relax / Study To',
-    author: 'Lofi Girl',
+    youtubeId: '1izlFHv7Uj0',
+    title: 'Rainy study session',
+    author: 'STUDY WITH AMBIENCE',
     category: 'lofi',
   },
   {
-    youtubeId: '7NOSDKb0HlU',
-    title: 'Chillhop Cozy Desk',
-    author: 'Chillhop Music',
-    category: 'lofi',
-  },
-  {
-    youtubeId: '4xDzrJKXOOY',
-    title: 'Neon Synthwave Skyline',
-    author: 'Lofi Girl Synth',
+    youtubeId: 'HED1IwCZWV4',
+    title: 'Shinjuku blue hour',
+    author: 'Nature for relaxing',
     category: 'city',
   },
   {
-    youtubeId: 'DWcJFNfaw9c',
-    title: 'Late Night City Window',
-    author: 'Lofi Girl Chill',
-    category: 'city',
-  },
-  {
-    youtubeId: 'yIQd2Ya0Ziw',
-    title: 'Deep Focus Rainstorm',
-    author: 'Calm Nature',
+    youtubeId: 'U5oySySdH5M',
+    title: 'Rooftop rain',
+    author: 'Sleep Soundly - HDR',
     category: 'ocean',
   },
   {
-    youtubeId: 'q76bMs-NwRk',
-    title: 'Gentle Night Rain Ambience',
-    author: 'The Relaxed Guy',
-    category: 'ocean',
-  },
-  {
-    youtubeId: 'UgHKb_7884o',
-    title: 'Warm Crackling Fireplace',
-    author: 'Cat Trumpet',
-    category: 'window',
-  },
-  {
-    youtubeId: 'lCOF9LN_Zxs',
-    title: 'Peaceful Mountain Piano',
-    author: 'Soothing Relaxation',
+    youtubeId: 'z0vGRgQsDM8',
+    title: 'Turquoise coast',
+    author: 'Ambience Getaway',
     category: 'nature',
+  },
+  {
+    youtubeId: 'vba0epxlExQ',
+    title: 'Rainy café',
+    author: 'Low Still',
+    category: 'cafe',
+  },
+  {
+    youtubeId: 'sr5GTVq81JU',
+    title: 'Fireside in winter',
+    author: 'rainycozyroom8',
+    category: 'window',
+  },
+  {
+    youtubeId: '1kzFck_K5As',
+    title: 'Autumn reading room',
+    author: 'Rita ri',
+    category: 'lofi',
+  },
+  {
+    youtubeId: 'AL4uY1rdndc',
+    title: 'Paris in autumn',
+    author: 'Easy Go Paris',
+    category: 'city',
+  },
+  {
+    youtubeId: 'M7sXjWf1l9A',
+    title: 'Forest downpour',
+    author: 'Relaxing White Noise',
+    category: 'ocean',
+  },
+  {
+    youtubeId: 'IZSONwV7WjM',
+    title: 'Svartifoss waterfall',
+    author: 'Terra & Cosmos',
+    category: 'nature',
+  },
+  {
+    youtubeId: 'Z-mkMYYXRNs',
+    title: 'Morning café murmur',
+    author: 'Midnight Mesh',
+    category: 'cafe',
+  },
+  {
+    youtubeId: 'Rb_iayFd8JA',
+    title: 'Alpine window',
+    author: 'WindowScape 4K',
+    category: 'window',
+  },
+  {
+    youtubeId: '-B4wHgI60wU',
+    title: 'Retro Manhattan',
+    author: 'Cozy Pixel Rain',
+    category: 'lofi',
+  },
+  {
+    youtubeId: 'dmlZ8t_Jq0I',
+    title: 'Manhattan night bus',
+    author: 'Wanderizm',
+    category: 'city',
+  },
+  {
+    youtubeId: 'aQIfoe6S3mw',
+    title: 'Fire and thunder',
+    author: 'Beautiful Rain Sounds For Sleeping',
+    category: 'ocean',
+  },
+  {
+    youtubeId: 'eJHlgJTHJ2U',
+    title: 'Woodland birdsong',
+    author: 'Flowly Nature',
+    category: 'nature',
+  },
+  {
+    youtubeId: 'KghQhvSGkOo',
+    title: 'Snowy evening café',
+    author: 'We All Need Coffee',
+    category: 'cafe',
+  },
+  {
+    youtubeId: 'SFrkzGh0PL0',
+    title: 'Snowstorm outside',
+    author: 'Virtual Window Ambience',
+    category: 'window',
+  },
+  {
+    youtubeId: 'w4K7kHjs0aA',
+    title: 'Pixel cabin',
+    author: 'Pixel Cabin',
+    category: 'lofi',
+  },
+  {
+    youtubeId: 'HYYn74DXPN4',
+    title: 'Ariake waterfront',
+    author: 'City Stride | HDR Tokyo Walk',
+    category: 'city',
+  },
+  {
+    youtubeId: '-uc4O8Hh1hA',
+    title: 'Village rainstorm',
+    author: 'Andy Daly - Everything Goes Well',
+    category: 'ocean',
+  },
+  {
+    youtubeId: '6EEuCiOrfXY',
+    title: 'Moonlit waves',
+    author: 'Relax Nuvio',
+    category: 'nature',
+  },
+  {
+    youtubeId: 'UrhAqavGLHw',
+    title: 'Quiet coffee shop',
+    author: 'Wander Sound',
+    category: 'cafe',
+  },
+  {
+    youtubeId: 'cVXTjS7_3DQ',
+    title: 'Winter reading nook',
+    author: 'Your Cozy Corner',
+    category: 'window',
+  },
+  {
+    youtubeId: 'pCm6fLNNmVE',
+    title: 'Rain over Japan',
+    author: 'Lofi meow',
+    category: 'lofi',
+  },
+  {
+    youtubeId: 'GJsL43nYVcQ',
+    title: 'Paris street market',
+    author: 'A Walk in Paris',
+    category: 'city',
+  },
+  {
+    youtubeId: 'ZBr5GFWlN-A',
+    title: 'Thunder and wind',
+    author: 'PLUVORA SOUNDS',
+    category: 'ocean',
   },
 ];
 
@@ -260,6 +368,7 @@ export function buildRoomSpacesPool(options: {
   if (options.includeSavedLinks !== false) {
     try {
       for (const link of getSavedLinks()) {
+        if (INITIAL_SAVED_LINKS.some(seed => seed.id === link.id)) continue;
         if (link.youtubeId) {
           pushUnique({
             youtubeId: link.youtubeId,
