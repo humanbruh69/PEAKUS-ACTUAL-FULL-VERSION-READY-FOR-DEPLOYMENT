@@ -118,6 +118,8 @@ interface StageProps {
   bounty?: number;
   bountyTier?: BountyTierName;
   bountyProgressRatio?: number;
+  soloSpace?: RoomSpace | null;
+  onSelectSolo: (space: RoomSpace | null) => void;
   activeRoomSpace?: RoomSpace | null;
   onSelectSpace?: (space: RoomSpace | null) => Promise<void> | void;
   spaceMuted?: boolean;
@@ -190,6 +192,8 @@ export const Stage: React.FC<StageProps> = ({
   bounty = 100000,
   bountyTier = 'Rookie',
   bountyProgressRatio = 0,
+  soloSpace,
+  onSelectSolo,
   activeRoomSpace = null,
   onSelectSpace,
   spaceMuted = true,
@@ -903,6 +907,8 @@ export const Stage: React.FC<StageProps> = ({
             currentRoomCode={currentRoomCode}
             activeRoom={activeRoom}
             roomMembers={roomMembers}
+            soloSpace={soloSpace}
+            onSelectSolo={onSelectSolo}
             activeRoomSpace={activeRoomSpace}
             onSelectSpace={onSelectSpace || (() => {})}
             spaceMuted={spaceMuted}

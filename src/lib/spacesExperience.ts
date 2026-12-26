@@ -53,13 +53,14 @@ export function clampSpaceVolume(vol: number): number {
 }
 
 /**
- * Background YouTube audio is strictly scoped to active Study Spaces inside a room.
+ * Background YouTube audio is strictly scoped to active shared or solo Spaces.
  * Personal modes (home, focus, ambient) stay strictly muted and never send setVolume
  * so Space audio changes never leak into Home tab backgrounds or shared YouTube origin storage.
  */
 export function resolveBackgroundYouTubeAudio(params: {
   mode: ModeKey | string;
   inRoom: boolean;
+  soloActive?: boolean;
   bgKind?: BackgroundConfig['kind'] | string;
   youtubeId?: string | null;
   spaceMuted: boolean;
@@ -67,7 +68,7 @@ export function resolveBackgroundYouTubeAudio(params: {
 }): BackgroundYouTubeAudioDecision {
   const isSpaceAudioEligible =
     params.mode === 'spaces' &&
-    params.inRoom &&
+    (params.inRoom || params.soloActive === true) &&
     params.bgKind === 'youtube' &&
     Boolean(params.youtubeId && params.youtubeId.trim());
 

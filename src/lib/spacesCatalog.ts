@@ -1,9 +1,10 @@
 import { extractYouTubeId } from './youtube';
 import { getSavedLinks, INITIAL_SAVED_LINKS } from './savedLinks';
 
-export type SpaceCategory = 'all' | 'nature' | 'cafe' | 'window' | 'lofi' | 'city' | 'ocean';
+export type SpaceCategory = 'all' | 'nature' | 'cafe' | 'window' | 'lofi' | 'city' | 'ocean' | 'drive' | 'study' | 'library' | 'train' | 'beach' | 'neon';
 
 export interface SpacePreset {
+  city?: string;
   youtubeId: string;
   title: string;
   author: string;
@@ -30,11 +31,17 @@ export const SPACES_CUSTOM_EVENT = 'peakus:spaces-custom-updated';
 
 export const SPACE_CATEGORIES: { id: SpaceCategory; label: string; emoji: string }[] = [
   { id: 'all', label: 'All', emoji: '✨' },
+  { id: 'drive', label: 'Drives', emoji: '🚗' },
+  { id: 'city', label: 'City walks', emoji: '🌆' },
+  { id: 'study', label: 'Study with me', emoji: '📚' },
   { id: 'nature', label: 'Nature', emoji: '⛰️' },
   { id: 'cafe', label: 'Cafe', emoji: '☕' },
   { id: 'window', label: 'Window', emoji: '🪟' },
   { id: 'lofi', label: 'Lofi', emoji: '🌸' },
-  { id: 'city', label: 'City', emoji: '🌆' },
+  { id: 'library', label: 'Libraries', emoji: '📖' },
+  { id: 'train', label: 'Trains', emoji: '🚆' },
+  { id: 'beach', label: 'Beaches', emoji: '🌊' },
+  { id: 'neon', label: 'Sci-fi', emoji: '🌌' },
   { id: 'ocean', label: 'Rain', emoji: '🌧️' },
 ];
 
@@ -66,6 +73,7 @@ export const CURATED_ROOM_SPACES: SpacePreset[] = [
   {
     youtubeId: 'HED1IwCZWV4',
     title: 'Shinjuku blue hour',
+    city: 'Tokyo',
     author: 'Nature for relaxing',
     category: 'city',
   },
@@ -102,6 +110,7 @@ export const CURATED_ROOM_SPACES: SpacePreset[] = [
   {
     youtubeId: 'AL4uY1rdndc',
     title: 'Paris in autumn',
+    city: 'Paris',
     author: 'Easy Go Paris',
     category: 'city',
   },
@@ -138,6 +147,7 @@ export const CURATED_ROOM_SPACES: SpacePreset[] = [
   {
     youtubeId: 'dmlZ8t_Jq0I',
     title: 'Manhattan night bus',
+    city: 'New York',
     author: 'Wanderizm',
     category: 'city',
   },
@@ -174,6 +184,7 @@ export const CURATED_ROOM_SPACES: SpacePreset[] = [
   {
     youtubeId: 'HYYn74DXPN4',
     title: 'Ariake waterfront',
+    city: 'Tokyo',
     author: 'City Stride | HDR Tokyo Walk',
     category: 'city',
   },
@@ -210,6 +221,7 @@ export const CURATED_ROOM_SPACES: SpacePreset[] = [
   {
     youtubeId: 'GJsL43nYVcQ',
     title: 'Paris street market',
+    city: 'Paris',
     author: 'A Walk in Paris',
     category: 'city',
   },
@@ -221,14 +233,7 @@ export const CURATED_ROOM_SPACES: SpacePreset[] = [
   },
 ];
 
-const VALID_SPACE_CATEGORIES = new Set<Exclude<SpaceCategory, 'all'>>([
-  'nature',
-  'cafe',
-  'window',
-  'lofi',
-  'city',
-  'ocean',
-]);
+const VALID_SPACE_CATEGORIES = new Set(SPACE_CATEGORIES.map(c => c.id).filter(id => id !== 'all'));
 
 function normalizeCategory(raw: unknown): Exclude<SpaceCategory, 'all'> {
   if (typeof raw === 'string' && VALID_SPACE_CATEGORIES.has(raw as Exclude<SpaceCategory, 'all'>)) {
@@ -263,7 +268,7 @@ export function loadFavoriteSpaceIds(): string[] {
 
 export function saveFavoriteSpaceIds(ids: string[]): void {
   try {
-    const clean = ids.slice(0, 60);
+    const clean = ids.slice(0, 2000);
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(ROOM_SPACE_FAVORITES_KEY, JSON.stringify(clean));
     }
@@ -406,7 +411,7 @@ export function filterRoomSpaces(
   }
 ): SpacePreset[] {
   const rawQ = (options.query || '').trim();
-  const isUrl = !!extractYouTubeId(rawQ);
+  const isUrl = !!extractYouTubeId(rawQ) && (/^https?:|youtu\.?be/i.test(rawQ) || spaces.some(s => s.youtubeId === rawQ));
   const q = isUrl ? '' : rawQ.toLowerCase();
 
   return spaces.filter(sp => {
@@ -418,6 +423,7 @@ export function filterRoomSpaces(
     }
     if (!q) return true;
     return (
+      sp.city?.toLowerCase().includes(q) ||
       sp.title.toLowerCase().includes(q) ||
       sp.author.toLowerCase().includes(q) ||
       sp.category.toLowerCase().includes(q)

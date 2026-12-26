@@ -22,6 +22,7 @@ interface BackgroundProps {
   spaceVolume?: number;
   activeRoomSpace?: RoomSpace | null;
   inRoom?: boolean;
+  soloSpace?: RoomSpace | null;
   onSpacePlaybackSample?: (sample: { currentTime: number; duration: number }) => void;
 }
 
@@ -64,6 +65,7 @@ export const Background: React.FC<BackgroundProps> = ({
   spaceVolume = 35,
   activeRoomSpace = null,
   inRoom = false,
+  soloSpace,
   onSpacePlaybackSample,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -99,19 +101,11 @@ export const Background: React.FC<BackgroundProps> = ({
   const mode = settings.mode;
   const rawCfg = settings.modes[mode] || (DEFAULTS.modes as any)[mode] || DEFAULTS.modes.focus;
 
-  // In spaces mode, shared space video only plays when inside an active Study Room
-  const bg: BackgroundConfig =
-    mode === 'spaces'
-      ? inRoom
-        ? activeRoomSpace?.youtubeId
-          ? {
-              kind: 'youtube',
-              youtubeId: activeRoomSpace.youtubeId,
-              youtubeTitle: activeRoomSpace.title,
-            }
-          : rawCfg.bg
-        : DEFAULTS.modes.focus.bg
-      : rawCfg.bg;
+  const scene = inRoom ? activeRoomSpace : soloSpace;
+  const bg: BackgroundConfig = mode !== 'spaces' ? rawCfg.bg
+    : scene?.youtubeId
+      ? { kind: 'youtube', youtubeId: scene.youtubeId, youtubeTitle: scene.title }
+      : inRoom ? rawCfg.bg : DEFAULTS.modes.focus.bg;
 
   const cfg = {
     ...rawCfg,
@@ -144,10 +138,11 @@ export const Background: React.FC<BackgroundProps> = ({
   }, [uploadedVideoUrl, bg.videoUrl, bg.kind]);
 
   // Sync YouTube ambient space volume & mute state via IFrame postMessage API.
-  // Strictly isolated to active Spaces mode inside a room — personal tabs stay muted.
+  // Strictly isolated to active Spaces sessions — personal tabs stay muted.
   const audioPolicy = resolveBackgroundYouTubeAudio({
     mode,
     inRoom,
+    soloActive: Boolean(soloSpace),
     bgKind: bg.kind,
     youtubeId: bg.youtubeId,
     spaceMuted,
@@ -190,6 +185,10 @@ export const Background: React.FC<BackgroundProps> = ({
       try {
         const parsed = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
         if (!parsed || typeof parsed !== 'object') return;
+        if (parsed.event === 'onError' && [2, 5, 100, 101, 150, 153].includes(Number(parsed.info))) {
+          window.dispatchEvent(new CustomEvent('peakus:space-unavailable', { detail: bg.youtubeId }));
+          return;
+        }
         const info = parsed.info;
         if (info && typeof info === 'object') {
           const nextCur =
@@ -212,19 +211,19 @@ export const Background: React.FC<BackgroundProps> = ({
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [audioPolicy.allowAudio]);
+  }, [audioPolicy.allowAudio, bg.youtubeId]);
 
   const initialSpaceStartSec = useMemo(() => {
-    if (!audioPolicy.allowAudio || !activeRoomSpace || activeRoomSpace.youtubeId !== bg.youtubeId) {
+    if (!inRoom || !audioPolicy.allowAudio || !activeRoomSpace || activeRoomSpace.youtubeId !== bg.youtubeId) {
       return 0;
     }
     return Math.floor(computeSyncedSpacePositionSeconds(activeRoomSpace, Date.now()));
     // Only recompute initial iframe start timestamp when video ID or room changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioPolicy.allowAudio, bg.youtubeId, inRoom]);
+  }, [audioPolicy.allowAudio, bg.youtubeId, inRoom, activeRoomSpace?.startedAt]);
 
   const syncSpacePlaybackPosition = useCallback(() => {
-    if (!audioPolicy.allowAudio || !activeRoomSpace || activeRoomSpace.youtubeId !== bg.youtubeId) {
+    if (!inRoom || !audioPolicy.allowAudio || !activeRoomSpace || activeRoomSpace.youtubeId !== bg.youtubeId) {
       return;
     }
     if (!activeRoomSpace.startedAt) return;
@@ -242,7 +241,7 @@ export const Background: React.FC<BackgroundProps> = ({
         spacePlaybackRef.current = { ...spacePlaybackRef.current, currentTime: targetSec };
       } catch {}
     }
-  }, [audioPolicy.allowAudio, activeRoomSpace, bg.youtubeId]);
+  }, [inRoom, audioPolicy.allowAudio, activeRoomSpace, bg.youtubeId]);
 
   useEffect(() => {
     syncSpacePlaybackPosition();
@@ -485,7 +484,7 @@ export const Background: React.FC<BackgroundProps> = ({
                   }}
                 />
                 <iframe
-                  key={`${audioPolicy.allowAudio ? 'space' : 'personal'}:${bg.youtubeId}`}
+                  key={`${audioPolicy.allowAudio ? 'space' : 'personal'}:${bg.youtubeId}:${mode === 'spaces' ? scene?.startedAt ?? 0 : 0}`}
                   ref={ytIframeRef}
                   src={buildBackgroundEmbedUrl(bg.youtubeId, initialSpaceStartSec)}
                   title={bg.youtubeTitle || 'YouTube Background Video'}
@@ -499,6 +498,10 @@ export const Background: React.FC<BackgroundProps> = ({
                         '*'
                       );
                     } catch {}
+                    ytIframeRef.current?.contentWindow?.postMessage(
+                      JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'] }),
+                      'https://www.youtube-nocookie.com'
+                    );
                     syncSpacePlaybackPosition();
                     setTimeout(() => {
                       syncYouTubeAudio();

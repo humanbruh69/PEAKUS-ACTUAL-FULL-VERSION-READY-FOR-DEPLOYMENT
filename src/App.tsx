@@ -572,6 +572,11 @@ export const App: React.FC = () => {
   const activeRoomTabRef = useRef(activeRoomTab);
   activeRoomTabRef.current = activeRoomTab;
   const [followRoomSpace, setFollowRoomSpace] = useState<boolean>(true);
+  const [soloSpace, setSoloSpace] = useState<RoomSpace | null>(null);
+  const inStudyRoom = Boolean(currentRoomCode && activeRoom && !activeRoom.closed);
+  useEffect(() => {
+    if (inStudyRoom || settings.mode !== 'spaces') setSoloSpace(null);
+  }, [inStudyRoom, settings.mode]);
   const [roomSpaceMuted, setRoomSpaceMuted] = useState<boolean>(true);
   const [roomSpaceVolume, setRoomSpaceVolume] = useState<number>(35);
   const [spacePlaybackSample, setSpacePlaybackSample] = useState<{
@@ -2949,10 +2954,10 @@ export const App: React.FC = () => {
       : null;
 
   useEffect(() => {
-    if (spaceAudioBlockedBy && activeRoom?.sharedSpace && !roomSpaceMuted) {
+    if (spaceAudioBlockedBy && settings.mode === 'spaces' && !roomSpaceMuted) {
       setRoomSpaceMuted(true);
     }
-  }, [spaceAudioBlockedBy, activeRoom?.sharedSpace, roomSpaceMuted]);
+  }, [spaceAudioBlockedBy, settings.mode, roomSpaceMuted]);
 
   // Re-assert personal YouTube Music player volume whenever returning to Home/Focus/Ambient
   useEffect(() => {
@@ -4787,7 +4792,8 @@ export const App: React.FC = () => {
       <Background
         settings={settings}
         activeRoomSpace={activeRoom?.sharedSpace}
-        inRoom={Boolean(currentRoomCode && activeRoom && !activeRoom.closed)}
+        inRoom={inStudyRoom}
+        soloSpace={inStudyRoom ? null : soloSpace}
         spaceMuted={roomSpaceMuted}
         spaceVolume={roomSpaceVolume}
         onSpacePlaybackSample={setSpacePlaybackSample}
@@ -4983,6 +4989,8 @@ export const App: React.FC = () => {
         bountyTier={profileSnapshot.bountyTier ?? 'Rookie'}
         bountyProgressRatio={bountyTierProgress.progressPercent / 100}
         activeRoomSpace={activeRoom?.sharedSpace}
+        soloSpace={inStudyRoom ? null : soloSpace}
+        onSelectSolo={setSoloSpace}
         onSelectSpace={handleSelectRoomSpace}
         spaceMuted={roomSpaceMuted}
         spaceVolume={roomSpaceVolume}

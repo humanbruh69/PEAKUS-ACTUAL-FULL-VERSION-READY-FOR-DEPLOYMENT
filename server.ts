@@ -1,3 +1,4 @@
+import { getSpaceStatus } from './scripts/spaceStatus.ts';
 import express, { type Request, type Response } from 'express';
 import http from 'http';
 import path from 'path';
@@ -121,6 +122,15 @@ function getServerYouTubeApiKey(): string {
 }
 
 // Server-side YouTube Data API v3 search proxy (keeps key off client & caches queries)
+app.get('/api/spaces/status', async (_req, res) => {
+  try {
+    const snapshot = await getSpaceStatus();
+    res.set('Cache-Control', 'public, max-age=600').json(snapshot);
+  } catch {
+    res.status(503).json(null);
+  }
+});
+
 app.get('/api/youtube/search', async (req: Request, res: Response) => {
   const ytKey = getServerYouTubeApiKey();
   if (req.query.status === '1') {
